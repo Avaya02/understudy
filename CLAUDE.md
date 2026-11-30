@@ -1,0 +1,185 @@
+# Understudy
+
+Build brief for Claude Code. Understudy is a working name: if it changes, rename it everywhere.
+
+## The project
+
+Understudy is an open-source Python kit. It trains a small model to do one narrow job that an agent now pays a big model for, proves with tests that the small model is good enough, and switches traffic over safely.
+
+v1 does one job: turn the text of an Indian GST invoice into JSON.
+
+1. **Generate:** code writes synthetic invoices with an answer key, in at least 12 layouts.
+2. **Teach:** the teacher model extracts each invoice. Every call is saved as a trace.
+3. **Check:** label-free rules accept or reject each teacher answer. The answer key is never used here.
+4. **Curate:** keep passing answers, remove duplicates, and split by layout so test layouts never appear in training.
+5. **Train:** LoRA fine-tune of the student on a rented RTX 4090.
+6. **Evaluate:** score regex rules, the base student, the trained student, the teacher and Gemini on held-out layouts, and write a report card.
+7. **Serve:** an OpenAI-compatible router with four modes: off, shadow, canary, full. A student answer that fails the checker falls back to Gemini.
+8. **Demo:** one read-only web page.
+
+Not in v1: PDFs or images, logins or accounts, billing, more than one UI page, a second job, Kubernetes or microservices.
+
+## Working with Avaya
+
+Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Python through this project. He must be able to explain every line in an interview.
+
+- Before creating a file, say in 2 or 3 lines what it does and why it exists.
+- After writing it, name the 1 or 2 Python ideas it uses, in plain words.
+- Build one module and its tests at a time, never several modules in one go.
+- Work only on the current milestone. Stop at its done-when check and let Avaya run it himself.
+- Ask before adding a dependency, a new top-level folder, or anything outside the milestone.
+- Propose a commit message after each step. Avaya commits.
+
+## Models
+
+| Role | Model | Runs on |
+| --- | --- | --- |
+| Teacher: writes the training answers | Qwen3.5-9B | vLLM on the rented 4090; Ollama on the Mac for small tests |
+| Big model: baseline and fallback | Gemini 3.1 Flash-Lite | Gemini API, paid by Google AI Pro monthly credits |
+| Student: the model we train | Qwen3.5-2B, then try Qwen3.5-0.8B | Trained on the 4090; served by Ollama or llama.cpp on CPU |
+| Backup for any Qwen3.5 role | Gemma 4 (E2B as the student) | Same as the role it replaces |
+
+- **Never train on Gemini outputs.** Gemini's API terms bar using it to develop competing models. Training data comes only from Apache-2.0 models.
+- Model names and ids live in `understudy.toml`, never in code. Confirm exact Hugging Face ids at setup.
+- Gemini calls: thinking off; Batch API for any run over 500 requests.
+
+## Stack
+
+- Python 3.12, uv, Ruff for lint and format, pytest, GitHub Actions CI.
+- Pydantic for every data shape that crosses a file or network boundary.
+- Typer for the CLI; Rich for tables, progress bars and colour.
+- `google-genai` for Gemini; `httpx` for vLLM and Ollama, which both speak the OpenAI API.
+- FastAPI and Uvicorn for the router and the demo API.
+- Optional dependency groups: `train` (Unsloth, or TRL with PEFT; installed only on the GPU pod) and `mlx` (mlx-lm for small Mac tests).
+- `web/`: Next.js App Router, TypeScript, Tailwind.
+- A Dockerfile for the API. Apache-2.0 license.
+
+## Repo layout
+
+```
+understudy/
+├── CLAUDE.md
+├── README.md
+├── LICENSE
+├── pyproject.toml
+├── understudy.toml           # models, paths, thresholds, the go-live bar
+├── .env.example              # GEMINI_API_KEY and other secrets
+├── Dockerfile
+├── .github/workflows/ci.yml
+├── src/understudy/
+│   ├── cli.py                # Typer commands, one per stage
+│   ├── config.py             # loads understudy.toml and .env
+│   ├── schemas.py            # Invoice, Extraction, Trace, CheckResult, Report
+│   ├── invoices/
+│   │   ├── gstin.py          # GSTIN check character and state codes
+│   │   ├── layouts.py        # text layout templates
+│   │   └── generator.py      # synthetic invoices and answer keys
+│   ├── checker.py            # label-free checks, one result per field
+│   ├── traces.py             # read and write JSONL traces
+│   ├── models/
+│   │   ├── base.py           # the ModelClient interface
+│   │   ├── openai_compat.py  # vLLM, Ollama and the served student
+│   │   ├── gemini.py         # the big model, with cost tracking
+│   │   └── prompts.py        # the extraction prompt
+│   ├── regex_baseline.py     # the rules-only baseline
+│   ├── curate.py             # filter, dedupe, split by layout
+│   ├── train/
+│   │   ├── lora.py           # LoRA training, GPU pod only
+│   │   └── export.py         # merge and export to GGUF
+│   ├── evaluate.py           # run a model on held-out data, score fields
+│   ├── report.py             # report card JSON and Rich tables
+│   └── router/
+│       ├── app.py            # FastAPI: /v1/chat/completions and the demo API
+│       ├── modes.py          # off, shadow, canary, full
+│       └── replay.py         # replay requests, log agreement and fallback
+├── web/                      # Next.js demo page
+├── scripts/pod_setup.sh      # one-command setup on a RunPod pod
+├── data/                     # git-ignored
+├── runs/                     # git-ignored, one folder per run
+└── tests/                    # mirrors src/understudy
+```
+
+## Data formats
+
+JSONL under `data/`, one Pydantic model per row, all defined in `schemas.py`.
+
+- **Invoice:** id, layout_id, text, answer.
+- **Trace:** trace_id, created_at, model, input, output, latency_ms, input_tokens, output_tokens, cost_usd.
+- **CheckedTrace:** a trace, one CheckResult per field, and passed.
+- **Report card:** `runs/<run_id>/report.json`, shown with Rich in the terminal and on the demo page.
+
+The trace format is the kit's public input: people bring their own logs in it. Keep it stable and document it in the README.
+
+## CLI
+
+| Command | What it does |
+| --- | --- |
+| `understudy generate --count 200` | Writes invoices and answer keys |
+| `understudy teach --model qwen-9b` | Runs the teacher and writes traces |
+| `understudy check` | Runs the checker on traces |
+| `understudy curate` | Builds the train, validation and held-out splits |
+| `understudy train` | LoRA training, on the GPU pod only |
+| `understudy eval --model <name>` | Scores regex, base, student, teacher or gemini on held-out layouts |
+| `understudy report` | Prints the latest report card |
+| `understudy serve --mode shadow` | Starts the router |
+| `understudy replay --requests 1000` | Replays requests through the router |
+
+Every command ends with a short Rich summary: what it read, what it wrote, counts, time and cost.
+
+## Code standards
+
+Professional, but readable by someone in their first month of Python.
+
+- Plain functions and small classes. One job per module. Files under about 200 lines, functions under about 30.
+- Type hints on every function signature, with built-in types: `list[str]`, `dict[str, int]`, `str | None`.
+- Full-word names: `invoice_text`, not `inv_txt`.
+- Comments only where the reason isn't obvious, at most 2 lines, never restating the code. Public functions get a one-line docstring. No divider comments, no commented-out code.
+- Avoid nested comprehensions, the walrus operator, lambdas (except `key=` when sorting), custom decorators, metaclasses, generators, `functools` tricks, multiple inheritance and clever one-liners. Framework decorators (FastAPI routes, Typer commands, pytest fixtures) are fine.
+- Sync code everywhere except the router, which uses plain `async def` with `httpx.AsyncClient`.
+- Config comes from `understudy.toml`; secrets come from `.env`, which is never committed. Keep `.env.example` current.
+- Raise errors with a clear message. No bare `except`. No `print` in library code; only the CLI prints, with Rich.
+- Tests mirror modules. The GSTIN check and the checker are the core: test every rule, passing and failing.
+- A step is done only when `uv run ruff format`, `uv run ruff check` and `uv run pytest` all pass.
+
+## Cost rules
+
+- Cache model answers by input hash, so a re-run never pays twice.
+- Before any run estimated over $1, print the estimate and ask to confirm.
+- The training script prints the run's cost at the end and reminds Avaya to terminate the pod.
+- Every report card records its run's cost.
+
+## Rules
+
+- Every invoice is synthetic. Say so in the README and on the demo page.
+- No EvidentlyAEO code, data, prompts or schema anywhere in this repo.
+- The report card is the only source of numbers for the README, posts and resume. Report losses as plainly as wins.
+- Write the go-live bar into `understudy.toml` before the first training run.
+- Credit Agnost AI (YC S26) in the README as the inspiration.
+
+## Milestones
+
+| Week | Build | Done when |
+| --- | --- | --- |
+| 0 | uv project, layout, Ruff, pytest, CI; Pydantic schemas; clients for Qwen3.5-9B via Ollama and for Gemini; one hand-written sample invoice | The teacher extracts the sample invoice, and Avaya can explain every line |
+| 1 | GSTIN module, generator with 12+ layouts, checker, trace writer; `generate`, `teach`, `check` | One command makes 200 invoices, runs the teacher and prints field accuracy |
+| 2 | Bulk teacher run on the 4090 (3,000 to 5,000 invoices), curate and split by layout, regex baseline, `eval`, report card v1 | The report card scores regex, the base student and Gemini on held-out layouts |
+| 3 | Pod setup script, LoRA training, GGUF export, eval after every run | The student beats regex and its base model, and its gap to Gemini and the teacher is known |
+| 4 | Router with shadow, canary and full; checker fallback to Gemini; `replay` | 1,000 replayed requests log agreement and fallback rate |
+| 5 | Demo API and page, Dockerfile, deploy (API on the VPS with Coolify, web on Vercel), README | Someone else runs the demo from the README alone |
+| 6 | Buffer and polish; publish the repo, and the student on Hugging Face with a model card | Repo and model public, demo live, CI green |
+
+## Demo page
+
+One page in `web/`, with no logins:
+
+- **Try it:** pick a sample invoice or paste one. Show the student's JSON, a pass or fail for each field, latency and cost. For samples, show Gemini's cached answer beside it.
+- **Report card:** headline numbers and per-field accuracy from the latest run, as charts.
+- **Router:** shadow agreement and fallback rate from the last replay.
+
+API: `GET /api/report/latest`, `POST /api/try`, `GET /api/router/stats`. Pasted text runs only the student and the checker, never Gemini, so the public page can't spend credits. Rate-limit `/api/try` per IP.
+
+The look matches a funded developer-tool startup: a clean layout, one accent colour, light and dark mode, real numbers only, loading and empty states, and it works on mobile.
+
+## README
+
+In this order: a one-line pitch, a demo GIF, headline results, how it works (a Mermaid diagram), a 5-command quickstart, bring your own logs (the trace format, plus a note to check your provider's terms before training on its outputs), the full report card, limits and what's synthetic, credits, license.
