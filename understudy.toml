@@ -1,0 +1,18 @@
+# Understudy settings. Code looks models up by these short names, never by id.
+# Prices are USD per million tokens; local models cost nothing per call.
+
+[models.qwen-2b]
+provider = "openai_compat"
+model_id = "qwen3.5:2b-q4_K_M"
+base_url = "http://localhost:11434/v1"
+
+[models.qwen-9b]
+provider = "openai_compat"
+model_id = "qwen3.5:9b-q4_K_M"
+base_url = "http://localhost:11434/v1"
+
+[models.gemini]
+provider = "gemini"
+model_id = "gemini-3.1-flash-lite"
+input_usd_per_million = 0.25
+output_usd_per_million = 1.50

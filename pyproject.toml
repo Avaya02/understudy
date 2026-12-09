@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Train a small model to replace a big one on one narrow job, prove it with tests, and switch traffic safely."
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
