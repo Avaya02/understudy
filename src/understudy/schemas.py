@@ -1,0 +1,111 @@
+"""Data shapes that cross a file or network boundary, defined once with Pydantic."""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def new_trace_id() -> str:
+    """Return a random id for a new trace."""
+    return uuid4().hex
+
+
+def utc_now() -> datetime:
+    """Return the current time in UTC."""
+    return datetime.now(UTC)
+
+
+class StrictModel(BaseModel):
+    """Base for every schema: unknown keys are an error, not silently dropped."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class LineItem(StrictModel):
+    """One row of goods or services on an invoice."""
+
+    description: str
+    hsn_code: str  # a string, not a number: codes can start with 0
+    quantity: Decimal
+    unit_price: Decimal
+    gst_rate: Decimal  # a percentage, e.g. 18 means 18%
+    taxable_value: Decimal
+
+
+class Extraction(StrictModel):
+    """The fields pulled out of one GST invoice. Money is Decimal, never float."""
+
+    invoice_number: str
+    invoice_date: date
+    seller_gstin: str
+    buyer_gstin: str | None  # retail (B2C) invoices may have no buyer GSTIN
+    place_of_supply: str  # two-digit GST state code, e.g. "27" for Maharashtra
+    line_items: list[LineItem]
+    taxable_total: Decimal
+    cgst: Decimal
+    sgst: Decimal
+    igst: Decimal
+    grand_total: Decimal
+
+
+class Invoice(StrictModel):
+    """A synthetic invoice: its text and the answer key the generator wrote."""
+
+    id: str
+    layout_id: str
+    text: str
+    answer: Extraction
+
+
+class Trace(StrictModel):
+    """One model call. This is the kit's public input format, so keep it stable."""
+
+    trace_id: str = Field(default_factory=new_trace_id)
+    created_at: datetime = Field(default_factory=utc_now)
+    model: str
+    input: str
+    output: str
+    latency_ms: int = Field(ge=0)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+    # Optional labels such as invoice_id and layout_id; bring-your-own logs can leave it empty.
+    metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class CheckResult(StrictModel):
+    """The checker's verdict on one field of one extraction."""
+
+    field: str
+    passed: bool
+    reason: str = ""  # why it failed; empty when it passed
+
+
+class CheckedTrace(StrictModel):
+    """A trace plus the checker's per-field results and the overall verdict."""
+
+    trace: Trace
+    checks: list[CheckResult]
+    passed: bool
+
+
+class ModelScore(StrictModel):
+    """How one model did on the held-out invoices."""
+
+    model: str
+    invoices_scored: int = Field(ge=0)
+    overall_accuracy: float = Field(ge=0, le=1)
+    field_accuracy: dict[str, float]
+    mean_latency_ms: float = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+
+
+class Report(StrictModel):
+    """The report card for one evaluation run, saved as runs/<run_id>/report.json."""
+
+    run_id: str
+    created_at: datetime = Field(default_factory=utc_now)
+    scores: list[ModelScore]
+    total_cost_usd: float = Field(ge=0)
