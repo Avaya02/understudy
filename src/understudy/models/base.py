@@ -1,0 +1,40 @@
+"""The interface every model client follows, plus shared helpers."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from understudy.config import ModelSettings
+
+TOKENS_PER_MILLION = 1_000_000
+
+
+class ModelError(Exception):
+    """Raised when a model call fails or returns something unusable."""
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    """One reply from a model, with the numbers a trace needs."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    cost_usd: float
+
+
+class ModelClient(Protocol):
+    """Anything with a name and a complete() method counts as a model client."""
+
+    name: str
+
+    def complete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
+        """Send one prompt and return the model's reply."""
+        ...
+
+
+def estimate_cost(settings: ModelSettings, input_tokens: int, output_tokens: int) -> float:
+    """Return the USD cost of one call, from the per-million-token prices in config."""
+    input_cost = input_tokens * settings.input_usd_per_million / TOKENS_PER_MILLION
+    output_cost = output_tokens * settings.output_usd_per_million / TOKENS_PER_MILLION
+    return input_cost + output_cost

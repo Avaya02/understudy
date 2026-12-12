@@ -30,7 +30,7 @@ class LineItem(StrictModel):
     hsn_code: str  # a string, not a number: codes can start with 0
     quantity: Decimal
     unit_price: Decimal
-    gst_rate: Decimal  # a percentage, e.g. 18 means 18%
+    gst_rate: Decimal = Field(description="GST rate as a percentage, e.g. 18 for 18%")
     taxable_value: Decimal
 
 
@@ -40,8 +40,8 @@ class Extraction(StrictModel):
     invoice_number: str
     invoice_date: date
     seller_gstin: str
-    buyer_gstin: str | None  # retail (B2C) invoices may have no buyer GSTIN
-    place_of_supply: str  # two-digit GST state code, e.g. "27" for Maharashtra
+    buyer_gstin: str | None = Field(description="null when the invoice shows no buyer GSTIN")
+    place_of_supply: str = Field(description="Two-digit GST state code, e.g. 27 for Maharashtra")
     line_items: list[LineItem]
     taxable_total: Decimal
     cgst: Decimal
