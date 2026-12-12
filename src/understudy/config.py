@@ -22,7 +22,8 @@ class ModelSettings(BaseModel):
     # Reject unknown keys, so a typo like "modle_id" fails loudly.
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["openai_compat", "gemini"]
+    provider: Literal["openai_compat", "gemini", "regex"]
+    label: str = ""
     model_id: str
     base_url: str | None = None
     input_usd_per_million: float = 0.0
@@ -39,6 +40,8 @@ class PipelineSettings(BaseModel):
     teacher: str = "qwen-9b"
     heldout_layouts: list[str] = Field(default_factory=list)
     workers: int = Field(default=1, ge=1)
+    eval_count: int = Field(default=150, ge=1)
+    validation_share: float = Field(default=0.1, ge=0, lt=1)
 
 
 class Config(BaseModel):

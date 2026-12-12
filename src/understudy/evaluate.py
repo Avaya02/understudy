@@ -1,8 +1,9 @@
 """Score extractions against the answer key, field by field. Never used by the checker."""
 
+from understudy.checker import check_reply
 from understudy.models.base import ModelError
 from understudy.models.prompts import parse_extraction
-from understudy.schemas import Extraction, LineItem
+from understudy.schemas import Extraction, Invoice, LineItem, ModelScore, Trace
 
 FIELDS = list(Extraction.model_fields)
 
@@ -40,3 +41,31 @@ def parse_or_none(reply_text: str) -> Extraction | None:
         return parse_extraction(reply_text)
     except ModelError:
         return None
+
+
+def score_model(
+    model_name: str, traces: list[Trace], invoices_by_id: dict[str, Invoice]
+) -> ModelScore:
+    """Score one model's held-out traces against the answer keys."""
+    correct = {field: 0 for field in FIELDS}
+    fully_correct = 0
+    checker_passes = 0
+    for trace in traces:
+        invoice = invoices_by_id[trace.metadata["invoice_id"]]
+        scores = score_fields(parse_or_none(trace.output), invoice.answer)
+        for field, is_correct in scores.items():
+            correct[field] += is_correct
+        fully_correct += all(scores.values())
+        checker_passes += all(result.passed for result in check_reply(trace.output, invoice.text))
+    count = len(traces)
+    field_accuracy = {field: correct[field] / count for field in FIELDS}
+    return ModelScore(
+        model=model_name,
+        invoices_scored=count,
+        overall_accuracy=sum(field_accuracy.values()) / len(FIELDS),
+        field_accuracy=field_accuracy,
+        mean_latency_ms=sum(trace.latency_ms for trace in traces) / count,
+        cost_usd=sum(trace.cost_usd for trace in traces),
+        fully_correct_rate=fully_correct / count,
+        checker_pass_rate=checker_passes / count,
+    )

@@ -2,6 +2,7 @@
 
 import time
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -10,12 +11,20 @@ from rich.table import Table
 
 from understudy.checker import FIELDS, check_reply
 from understudy.config import Config, load_config
-from understudy.evaluate import parse_or_none, score_fields
+from understudy.curate import CurateError, curate
+from understudy.evaluate import parse_or_none, score_fields, score_model
 from understudy.invoices.generator import generate_invoices
 from understudy.models.factory import build_client
 from understudy.models.prompts import build_system_prompt
+from understudy.report import (
+    build_report,
+    field_table,
+    load_latest_report,
+    save_report,
+    summary_table,
+)
 from understudy.runner import run_model
-from understudy.schemas import CheckedTrace, Invoice, Trace
+from understudy.schemas import CheckedTrace, Invoice, ModelScore, Trace
 from understudy.traces import read_jsonl, write_jsonl
 
 app = typer.Typer(help="Train a small model to replace a big one on one narrow job.")
@@ -35,6 +44,14 @@ def traces_path(config: Config, model_name: str) -> Path:
 
 def checked_path(config: Config, model_name: str) -> Path:
     return config.pipeline.data_dir / "checked" / f"{model_name}.jsonl"
+
+
+def scores_dir(config: Config) -> Path:
+    return config.pipeline.runs_dir / "scores"
+
+
+def model_labels(config: Config) -> dict[str, str]:
+    return {name: settings.label for name, settings in config.models.items()}
 
 
 def load_invoices(config: Config) -> list[Invoice]:
@@ -186,3 +203,73 @@ def print_check_table(
             field, f"{checker_passes[field] / total:.0%}", f"{correct[field] / total:.0%}"
         )
     console.print(table)
+
+
+@app.command(name="curate")
+def curate_command(model: str = "") -> None:
+    """Build train and validation sets from the teacher's checked traces."""
+    started = time.perf_counter()
+    config = load_config()
+    model_name = model or config.pipeline.teacher
+    checked_traces = read_jsonl(checked_path(config, model_name), CheckedTrace)
+    if not checked_traces:
+        console.print(f"[red]No checked traces for {model_name}.[/red] Run: understudy check")
+        raise typer.Exit(1)
+    try:
+        train, validation, summary = curate(checked_traces, config, model_name)
+    except CurateError as error:
+        console.print(f"[red]{error}[/red]")
+        raise typer.Exit(1) from error
+    curated_dir = config.pipeline.data_dir / "curated"
+    write_jsonl(curated_dir / "train.jsonl", train)
+    write_jsonl(curated_dir / "validation.jsonl", validation)
+    console.print(
+        f"Read {summary.read} checked traces. Dropped {summary.failed_checks} that failed checks, "
+        f"{summary.duplicates} duplicates and {summary.heldout_dropped} from held-out layouts. "
+        f"Wrote {summary.train} train and {summary.validation} validation examples to "
+        f"{curated_dir} in {time.perf_counter() - started:.1f}s, cost $0."
+    )
+
+
+@app.command(name="eval")
+def eval_command(
+    model: Annotated[str, typer.Option(help="A model name from understudy.toml")],
+    limit: int = 0,
+    workers: int = 0,
+    yes: bool = False,
+) -> None:
+    """Score a model on held-out layouts it never trained on."""
+    config = load_config()
+    all_invoices = load_invoices(config)
+    invoices = select_split(all_invoices, config, "heldout")[: limit or config.pipeline.eval_count]
+    traces = run_with_progress(config, model, invoices, workers or config.pipeline.workers, yes)
+    score = score_model(model, traces, {invoice.id: invoice for invoice in all_invoices})
+    path = scores_dir(config) / f"{model}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(score.model_dump_json(indent=2), encoding="utf-8")
+    console.print(
+        f"{model}: field accuracy {score.overall_accuracy:.1%}, "
+        f"invoices fully right {score.fully_correct_rate:.1%}, "
+        f"checker pass {score.checker_pass_rate:.1%}. Wrote {path}."
+    )
+
+
+@app.command()
+def report(rebuild: bool = True) -> None:
+    """Build the report card from every model's latest scores and print it."""
+    config = load_config()
+    score_paths = sorted(scores_dir(config).glob("*.json"))
+    if rebuild and score_paths:
+        scores = [ModelScore.model_validate_json(path.read_text()) for path in score_paths]
+        card = build_report(scores)
+        path = save_report(card, config.pipeline.runs_dir)
+    else:
+        card = load_latest_report(config.pipeline.runs_dir)
+        path = None
+    if card is None:
+        console.print("[red]No scores yet.[/red] Run: understudy eval --model regex")
+        raise typer.Exit(1)
+    console.print(summary_table(card, model_labels(config)))
+    console.print(field_table(card))
+    where = f"Wrote {path}" if path else "Loaded the latest report"
+    console.print(f"{where}. Models: {len(card.scores)}. Run cost ${card.total_cost_usd:.4f}.")

@@ -2,20 +2,36 @@
 # Prices are USD per million tokens; local models cost nothing per call.
 
 [models.qwen-2b]
+label = "Student before training (Qwen3.5-2B)"
 provider = "openai_compat"
 model_id = "qwen3.5:2b-q4_K_M"
 base_url = "http://localhost:11434/v1"
 
 [models.qwen-9b]
+label = "Teacher (Qwen3.5-9B)"
 provider = "openai_compat"
 model_id = "qwen3.5:9b-q4_K_M"
 base_url = "http://localhost:11434/v1"
 
 [models.gemini]
+label = "Big model (Gemini 3.1 Flash-Lite)"
 provider = "gemini"
 model_id = "gemini-3.1-flash-lite"
 input_usd_per_million = 0.25
 output_usd_per_million = 1.50
+
+# The student after training: the fine-tuned GGUF imported into Ollama as this name.
+[models.student]
+label = "Student after training"
+provider = "openai_compat"
+model_id = "understudy-student"
+base_url = "http://localhost:11434/v1"
+
+# The rules-only baseline: regular expressions, no model at all.
+[models.regex]
+label = "Rules only (regex)"
+provider = "regex"
+model_id = "regex-v1"
 
 [pipeline]
 data_dir = "data"
@@ -26,3 +42,7 @@ teacher = "qwen-9b"
 heldout_layouts = ["L10", "L11", "L12"]
 # Parallel model calls. 1 on the Mac; raise it on the GPU pod.
 workers = 1
+# Held-out invoices each model is scored on.
+eval_count = 150
+# Share of curated examples kept back to watch for overfitting during training.
+validation_share = 0.1
