@@ -273,3 +273,18 @@ def report(rebuild: bool = True) -> None:
     console.print(field_table(card))
     where = f"Wrote {path}" if path else "Loaded the latest report"
     console.print(f"{where}. Models: {len(card.scores)}. Run cost ${card.total_cost_usd:.4f}.")
+
+
+@app.command(name="train")
+def train_command() -> None:
+    """LoRA-train the student. GPU pod only, inside the environment pod_setup.sh builds."""
+    from understudy.train.lora import main
+
+    try:
+        main()
+    except ImportError as error:
+        console.print(
+            "[red]Training libraries are missing.[/red] Run this on the GPU pod with: "
+            ".venv-train/bin/python -m understudy.train.lora"
+        )
+        raise typer.Exit(1) from error

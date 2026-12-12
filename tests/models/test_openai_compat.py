@@ -44,6 +44,7 @@ def test_sends_prompts_model_and_thinking_off() -> None:
     assert payload["messages"][1] == {"role": "user", "content": "user text"}
     assert payload["reasoning_effort"] == "none"
     assert payload["temperature"] == 0
+    assert payload["presence_penalty"] == 0
 
 
 def test_returns_text_tokens_and_zero_cost_for_local_model() -> None:

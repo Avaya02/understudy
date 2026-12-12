@@ -44,6 +44,24 @@ class PipelineSettings(BaseModel):
     validation_share: float = Field(default=0.1, ge=0, lt=1)
 
 
+class TrainingSettings(BaseModel):
+    """LoRA training settings for the GPU pod."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_model: str = "unsloth/Qwen3.5-2B"
+    ollama_base_tag: str = "qwen3.5:2b-q4_K_M"
+    max_seq_length: int = 4096
+    epochs: int = 2
+    learning_rate: float = 2e-4
+    lora_rank: int = 16
+    batch_size: int = 4
+    gradient_accumulation: int = 2
+    output_dir: Path = Path("runs/student")
+    gguf_quantization: str = "q8_0"
+    gpu_usd_per_hour: float = 0.69
+
+
 class Config(BaseModel):
     """Everything in understudy.toml."""
 
@@ -51,6 +69,7 @@ class Config(BaseModel):
 
     models: dict[str, ModelSettings]
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
+    training: TrainingSettings = Field(default_factory=TrainingSettings)
 
     def get_model(self, name: str) -> ModelSettings:
         """Return the model with this short name, or raise a clear error."""

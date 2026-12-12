@@ -46,3 +46,20 @@ workers = 1
 eval_count = 150
 # Share of curated examples kept back to watch for overfitting during training.
 validation_share = 0.1
+
+[training]
+# Hugging Face id of the student's base weights (Apache-2.0).
+base_model = "unsloth/Qwen3.5-2B"
+# The Ollama model whose chat template the trained GGUF reuses, so prompts match training.
+ollama_base_tag = "qwen3.5:2b-q4_K_M"
+max_seq_length = 4096
+epochs = 2
+learning_rate = 2e-4
+lora_rank = 16
+batch_size = 4
+gradient_accumulation = 2
+output_dir = "runs/student"
+# q8_0 keeps the small LoRA change intact; q4 can round it away.
+gguf_quantization = "q8_0"
+# RunPod RTX 4090 price, for the cost line at the end of training.
+gpu_usd_per_hour = 0.69
