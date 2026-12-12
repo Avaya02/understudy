@@ -15,6 +15,7 @@ Rules:
 - Write dates as YYYY-MM-DD.
 - Write amounts as plain numbers with no currency symbol or commas, e.g. 1180.00.
 - If a tax does not apply to this invoice, write 0 for it.
+- A line item's description is the item name only, without codes, rates or amounts.
 
 JSON Schema:
 {schema}"""

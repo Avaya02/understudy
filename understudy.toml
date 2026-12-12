@@ -16,3 +16,13 @@ provider = "gemini"
 model_id = "gemini-3.1-flash-lite"
 input_usd_per_million = 0.25
 output_usd_per_million = 1.50
+
+[pipeline]
+data_dir = "data"
+runs_dir = "runs"
+# The only model whose answers become training data. Must be Apache-2.0, never Gemini.
+teacher = "qwen-9b"
+# Layouts kept out of training entirely; eval scores only these.
+heldout_layouts = ["L10", "L11", "L12"]
+# Parallel model calls. 1 on the Mac; raise it on the GPU pod.
+workers = 1
