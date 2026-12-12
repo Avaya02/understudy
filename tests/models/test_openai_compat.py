@@ -1,0 +1,96 @@
+import json
+
+import httpx
+import pytest
+
+from understudy.config import ModelSettings
+from understudy.models.base import ModelError
+from understudy.models.openai_compat import OpenAICompatClient
+
+SETTINGS = ModelSettings(
+    provider="openai_compat", model_id="qwen-test", base_url="http://localhost:11434/v1"
+)
+GOOD_BODY = {
+    "choices": [{"message": {"role": "assistant", "content": '{"invoice_number": "A1"}'}}],
+    "usage": {"prompt_tokens": 120, "completion_tokens": 30},
+}
+
+
+def make_client(transport: httpx.MockTransport) -> OpenAICompatClient:
+    return OpenAICompatClient("qwen-test", SETTINGS, httpx.Client(transport=transport))
+
+
+def reply_with(status_code: int, body: object) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code, json=body)
+
+    return httpx.MockTransport(handler)
+
+
+def test_sends_prompts_model_and_thinking_off() -> None:
+    sent_requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_requests.append(request)
+        return httpx.Response(200, json=GOOD_BODY)
+
+    make_client(httpx.MockTransport(handler)).complete("system text", "user text")
+
+    request = sent_requests[0]
+    payload = json.loads(request.content)
+    assert str(request.url) == "http://localhost:11434/v1/chat/completions"
+    assert payload["model"] == "qwen-test"
+    assert payload["messages"][0] == {"role": "system", "content": "system text"}
+    assert payload["messages"][1] == {"role": "user", "content": "user text"}
+    assert payload["reasoning_effort"] == "none"
+    assert payload["temperature"] == 0
+
+
+def test_returns_text_tokens_and_zero_cost_for_local_model() -> None:
+    response = make_client(reply_with(200, GOOD_BODY)).complete("s", "u")
+
+    assert response.text == '{"invoice_number": "A1"}'
+    assert response.input_tokens == 120
+    assert response.output_tokens == 30
+    assert response.cost_usd == 0.0
+    assert response.latency_ms >= 0
+
+
+def test_server_error_raises_model_error() -> None:
+    client = make_client(reply_with(500, {"error": "boom"}))
+
+    with pytest.raises(ModelError, match="failed"):
+        client.complete("s", "u")
+
+
+def test_server_not_running_raises_model_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused", request=request)
+
+    client = make_client(httpx.MockTransport(handler))
+
+    with pytest.raises(ModelError, match="Is the server running"):
+        client.complete("s", "u")
+
+
+def test_empty_answer_raises_model_error() -> None:
+    body = {"choices": [{"message": {"content": ""}}], "usage": GOOD_BODY["usage"]}
+    client = make_client(reply_with(200, body))
+
+    with pytest.raises(ModelError, match="no text"):
+        client.complete("s", "u")
+
+
+def test_missing_usage_raises_model_error() -> None:
+    body = {"choices": GOOD_BODY["choices"]}
+    client = make_client(reply_with(200, body))
+
+    with pytest.raises(ModelError, match="Unexpected response shape"):
+        client.complete("s", "u")
+
+
+def test_missing_base_url_raises_model_error() -> None:
+    settings = ModelSettings(provider="openai_compat", model_id="qwen-test")
+
+    with pytest.raises(ModelError, match="needs a base_url"):
+        OpenAICompatClient("qwen-test", settings)
