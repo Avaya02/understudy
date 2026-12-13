@@ -65,6 +65,7 @@ def train(settings: TrainingSettings, curated_dir: Path) -> Path:
         bias="none",
         use_gradient_checkpointing="unsloth",
         random_state=SEED,
+        max_seq_length=settings.max_seq_length,
     )
     trainer = SFTTrainer(
         model=model,
@@ -84,6 +85,7 @@ def train(settings: TrainingSettings, curated_dir: Path) -> Path:
             eval_steps=50,
             optim="adamw_8bit",
             seed=SEED,
+            dataset_num_proc=1,
             output_dir=str(settings.output_dir / "checkpoints"),
             report_to="none",
         ),

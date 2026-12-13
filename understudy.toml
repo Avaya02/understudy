@@ -61,5 +61,5 @@ gradient_accumulation = 2
 output_dir = "runs/student"
 # q8_0 keeps the small LoRA change intact; q4 can round it away.
 gguf_quantization = "q8_0"
-# RunPod RTX 4090 price, for the cost line at the end of training.
-gpu_usd_per_hour = 0.69
+# RunPod RTX 4090 on-demand price (Dec 2026), for the cost line at the end of training.
+gpu_usd_per_hour = 0.90
