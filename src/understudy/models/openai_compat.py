@@ -34,6 +34,8 @@ class OpenAICompatClient:
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0,
+            # Ollama's Qwen3.5 default of 1.5 punishes the repeated keys and digits JSON needs.
+            "presence_penalty": 0,
             # Qwen3.5 thinks by default: on Ollama it spent 75 s and 4,000 tokens to say "hi".
             "reasoning_effort": "none",
         }

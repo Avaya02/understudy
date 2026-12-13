@@ -2,17 +2,63 @@
 # Prices are USD per million tokens; local models cost nothing per call.
 
 [models.qwen-2b]
+label = "Student before training (Qwen3.5-2B)"
 provider = "openai_compat"
-model_id = "qwen3.5:2b-q4_K_M"
+# Unsloth's Q8_0 GGUF, imported by scripts/ollama_import.sh: the trained student's format.
+model_id = "qwen3.5-2b-q8"
 base_url = "http://localhost:11434/v1"
 
 [models.qwen-9b]
+label = "Teacher (Qwen3.5-9B)"
 provider = "openai_compat"
 model_id = "qwen3.5:9b-q4_K_M"
 base_url = "http://localhost:11434/v1"
 
 [models.gemini]
+label = "Big model (Gemini 3.1 Flash-Lite)"
 provider = "gemini"
 model_id = "gemini-3.1-flash-lite"
 input_usd_per_million = 0.25
 output_usd_per_million = 1.50
+
+# The student after training: the fine-tuned GGUF imported into Ollama as this name.
+[models.student]
+label = "Student after training"
+provider = "openai_compat"
+model_id = "understudy-student"
+base_url = "http://localhost:11434/v1"
+
+# The rules-only baseline: regular expressions, no model at all.
+[models.regex]
+label = "Rules only (regex)"
+provider = "regex"
+model_id = "regex-v1"
+
+[pipeline]
+data_dir = "data"
+runs_dir = "runs"
+# The only model whose answers become training data. Must be Apache-2.0, never Gemini.
+teacher = "qwen-9b"
+# Layouts kept out of training entirely; eval scores only these.
+heldout_layouts = ["L10", "L11", "L12"]
+# Parallel model calls. 1 on the Mac; raise it on the GPU pod.
+workers = 1
+# Held-out invoices each model is scored on.
+eval_count = 150
+# Share of curated examples kept back to watch for overfitting during training.
+validation_share = 0.1
+
+[training]
+# Hugging Face id of the student's base weights (Apache-2.0).
+base_model = "unsloth/Qwen3.5-2B"
+max_seq_length = 4096
+epochs = 2
+learning_rate = 2e-4
+lora_rank = 16
+batch_size = 4
+gradient_accumulation = 2
+output_dir = "runs/student"
+# q8_0 keeps the small LoRA change intact; q4 can round it away.
+gguf_quantization = "q8_0"
+# RunPod RTX 4090 on-demand price (Dec 2026), for the cost line at the end of training.
+gpu_usd_per_hour = 0.90

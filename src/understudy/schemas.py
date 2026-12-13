@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -100,6 +101,9 @@ class ModelScore(StrictModel):
     field_accuracy: dict[str, float]
     mean_latency_ms: float = Field(ge=0)
     cost_usd: float = Field(ge=0)
+    # Share of invoices with every field right, and share the checker would accept.
+    fully_correct_rate: float = Field(default=0.0, ge=0, le=1)
+    checker_pass_rate: float = Field(default=0.0, ge=0, le=1)
 
 
 class Report(StrictModel):
@@ -109,3 +113,17 @@ class Report(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
     scores: list[ModelScore]
     total_cost_usd: float = Field(ge=0)
+
+
+class ChatMessage(StrictModel):
+    """One message in a training conversation."""
+
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class ChatExample(StrictModel):
+    """One training example: system prompt, invoice text, and the checked teacher answer."""
+
+    messages: list[ChatMessage]
+    metadata: dict[str, str] = Field(default_factory=dict)
