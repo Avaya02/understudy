@@ -19,7 +19,7 @@ uv run understudy report
 
 # Free the GPU from both Ollama models before training.
 ollama stop qwen3.5:9b-q4_K_M || true
-ollama stop qwen3.5:2b-q4_K_M || true
+ollama stop qwen3.5-2b-q8 || true
 .venv-train/bin/python -m understudy.train.lora
 
 GGUF="$(find runs/student -iname '*q8_0*.gguf' ! -iname '*mmproj*' -print -quit)"
@@ -31,15 +31,7 @@ if [ -z "$GGUF" ]; then
   exit 1
 fi
 
-# Use Ollama's own Qwen3.5 renderer so the student sees prompts exactly as in training.
-cat > runs/student/Modelfile <<MODELFILE
-FROM $PWD/$GGUF
-TEMPLATE {{ .Prompt }}
-RENDERER qwen3.5
-PARSER qwen3.5
-PARAMETER temperature 0
-MODELFILE
-ollama create understudy-student -f runs/student/Modelfile
+bash scripts/ollama_import.sh understudy-student "$GGUF"
 
 # One tiny request first, so an export problem shows up before a long eval.
 if ! curl -sf http://localhost:11434/v1/chat/completions \

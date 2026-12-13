@@ -50,7 +50,6 @@ class TrainingSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_model: str = "unsloth/Qwen3.5-2B"
-    ollama_base_tag: str = "qwen3.5:2b-q4_K_M"
     max_seq_length: int = 4096
     epochs: int = 2
     learning_rate: float = 2e-4
@@ -59,7 +58,7 @@ class TrainingSettings(BaseModel):
     gradient_accumulation: int = 2
     output_dir: Path = Path("runs/student")
     gguf_quantization: str = "q8_0"
-    gpu_usd_per_hour: float = 0.69
+    gpu_usd_per_hour: float = 0.90
 
 
 class Config(BaseModel):

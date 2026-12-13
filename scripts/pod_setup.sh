@@ -33,11 +33,18 @@ if ! curl -s http://localhost:11434 > /dev/null; then
   sleep 5
 fi
 ollama pull qwen3.5:9b-q4_K_M
-ollama pull qwen3.5:2b-q4_K_M
+
+# The base student in Q8_0, the same format the trained student is exported in, so only training differs.
+if ! ollama show qwen3.5-2b-q8 > /dev/null 2>&1; then
+  curl -fL -o /tmp/Qwen3.5-2B-Q8_0.gguf \
+    https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q8_0.gguf
+  bash scripts/ollama_import.sh qwen3.5-2b-q8 /tmp/Qwen3.5-2B-Q8_0.gguf
+  rm /tmp/Qwen3.5-2B-Q8_0.gguf
+fi
 
 # Fail fast if Ollama runs on the CPU: the teacher run would then take many hours.
 curl -s http://localhost:11434/api/generate \
-  -d '{"model": "qwen3.5:2b-q4_K_M", "prompt": "hi", "stream": false, "options": {"num_predict": 1}}' \
+  -d '{"model": "qwen3.5-2b-q8", "prompt": "hi", "stream": false, "options": {"num_predict": 1}}' \
   > /dev/null
 if ! ollama ps | grep -q "100% GPU"; then
   ollama ps

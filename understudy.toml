@@ -4,7 +4,8 @@
 [models.qwen-2b]
 label = "Student before training (Qwen3.5-2B)"
 provider = "openai_compat"
-model_id = "qwen3.5:2b-q4_K_M"
+# Unsloth's Q8_0 GGUF, imported by scripts/ollama_import.sh: the trained student's format.
+model_id = "qwen3.5-2b-q8"
 base_url = "http://localhost:11434/v1"
 
 [models.qwen-9b]
@@ -50,8 +51,6 @@ validation_share = 0.1
 [training]
 # Hugging Face id of the student's base weights (Apache-2.0).
 base_model = "unsloth/Qwen3.5-2B"
-# The Ollama model whose chat template the trained GGUF reuses, so prompts match training.
-ollama_base_tag = "qwen3.5:2b-q4_K_M"
 max_seq_length = 4096
 epochs = 2
 learning_rate = 2e-4
