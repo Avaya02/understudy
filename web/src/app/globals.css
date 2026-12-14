@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Dark mode follows a class on <html>, set from the saved choice or the system setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --surface-2: #f4f4f3;
+  --border: #e7e5e4;
+  --text: #1c1917;
+  --muted: #6b6662;
+  --faint: #a8a29e;
+  --accent: #4f46e5;
+  --accent-soft: #eef2ff;
+  --good: #15803d;
+  --bad: #b91c1c;
+  --bar-muted: #d6d3d1;
+}
+
+.dark {
+  --bg: #0c0c0e;
+  --surface: #141417;
+  --surface-2: #1b1b1f;
+  --border: #2a2a2f;
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
+  --faint: #6b6b73;
+  --accent: #818cf8;
+  --accent-soft: #1e1b4b;
+  --good: #4ade80;
+  --bad: #f87171;
+  --bar-muted: #3f3f46;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-bar-muted: var(--bar-muted);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+::selection {
+  background: var(--accent);
+  color: white;
+}
