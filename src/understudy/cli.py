@@ -25,6 +25,7 @@ from understudy.report import (
     save_report,
     summary_table,
 )
+from understudy.router.commands import demo_export, replay_command, serve
 from understudy.runner import run_model
 from understudy.schemas import CheckedTrace, Invoice, ModelScore, Trace
 from understudy.traces import read_jsonl, write_jsonl
@@ -294,3 +295,9 @@ def train_command() -> None:
             ".venv-train/bin/python -m understudy.train.lora"
         )
         raise typer.Exit(1) from error
+
+
+# The router's commands live beside the router; registering them here keeps one CLI.
+app.command(name="serve")(serve)
+app.command(name="replay")(replay_command)
+app.command(name="demo-export")(demo_export)

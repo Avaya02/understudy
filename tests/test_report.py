@@ -1,8 +1,15 @@
 from pathlib import Path
 
+from understudy.config import GoLiveSettings
 from understudy.evaluate import score_model
 from understudy.invoices.generator import generate_invoices
-from understudy.report import build_report, cost_per_thousand, load_latest_report, save_report
+from understudy.report import (
+    build_report,
+    cost_per_thousand,
+    go_live_verdict,
+    load_latest_report,
+    save_report,
+)
 from understudy.schemas import ModelScore, Trace
 
 
@@ -60,3 +67,31 @@ def test_score_model_counts_right_and_wrong_answers() -> None:
     assert score.overall_accuracy == 0.75
     assert score.checker_pass_rate == 0.75
     assert score.mean_latency_ms == 100
+    assert score.checker_precision == 1.0
+
+
+def test_checker_precision_is_zero_when_nothing_passes() -> None:
+    invoice = generate_invoices(1, seed=3)[0]
+    trace = Trace(
+        model="fake",
+        input=invoice.text,
+        output="not json",
+        latency_ms=1,
+        input_tokens=1,
+        output_tokens=1,
+        cost_usd=0.0,
+        metadata={"invoice_id": invoice.id},
+    )
+    assert score_model("fake", [trace], {invoice.id: invoice}).checker_precision == 0.0
+
+
+def test_go_live_verdict_needs_every_line_to_pass() -> None:
+    bar = GoLiveSettings(min_checker_pass_rate=0.75, min_checker_precision=0.95)
+    ready = make_score("student", 0.9).model_copy(
+        update={"checker_pass_rate": 0.8, "checker_precision": 0.97}
+    )
+    not_ready = ready.model_copy(update={"checker_pass_rate": 0.62})
+    assert go_live_verdict(ready, bar).passed is True
+    verdict = go_live_verdict(not_ready, bar)
+    assert verdict.passed is False
+    assert [check.passed for check in verdict.checks] == [False, True]

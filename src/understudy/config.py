@@ -90,6 +90,8 @@ class DemoSettings(BaseModel):
     allowed_origins: list[str] = ["http://localhost:3000"]
     tries_per_minute: int = Field(default=10, ge=1)
     sample_count: int = Field(default=8, ge=1)
+    # Models whose saved held-out answers are shown beside the student's live one.
+    compare_models: list[str] = ["qwen-2b", "gemini"]
 
 
 class Config(BaseModel):
