@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -83,3 +84,21 @@ def test_empty_text_raises_model_error() -> None:
 
     with pytest.raises(ModelError, match="no text"):
         client.complete("s", "u")
+
+
+class FakeAsyncModels:
+    def __init__(self, response: object) -> None:
+        self.response = response
+
+    async def generate_content(self, **kwargs: object) -> object:
+        return self.response
+
+
+def test_async_call_returns_the_same_response_shape() -> None:
+    sdk = SimpleNamespace(aio=SimpleNamespace(models=FakeAsyncModels(make_response('{"a": 1}'))))
+    client = GeminiClient("gemini", SETTINGS, "fake-key", sdk)
+
+    response = asyncio.run(client.acomplete("system text", "user text"))
+
+    assert response.text == '{"a": 1}'
+    assert response.cost_usd == pytest.approx(0.00085)

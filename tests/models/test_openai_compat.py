@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -95,3 +96,25 @@ def test_missing_base_url_raises_model_error() -> None:
 
     with pytest.raises(ModelError, match="needs a base_url"):
         OpenAICompatClient("qwen-test", settings)
+
+
+def make_async_client(transport: httpx.MockTransport) -> OpenAICompatClient:
+    return OpenAICompatClient(
+        "qwen-test", SETTINGS, async_http_client=httpx.AsyncClient(transport=transport)
+    )
+
+
+def test_async_call_returns_text_and_tokens() -> None:
+    client = make_async_client(reply_with(200, GOOD_BODY))
+
+    response = asyncio.run(client.acomplete("system", "user"))
+
+    assert response.text == '{"invoice_number": "A1"}'
+    assert response.input_tokens == 120
+
+
+def test_async_server_error_raises_model_error() -> None:
+    client = make_async_client(reply_with(500, {"error": "boom"}))
+
+    with pytest.raises(ModelError, match="Is the server running"):
+        asyncio.run(client.acomplete("system", "user"))
