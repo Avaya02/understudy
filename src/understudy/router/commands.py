@@ -2,6 +2,7 @@
 
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 import uvicorn
@@ -14,7 +15,7 @@ from understudy.invoices.generator import generate_invoices
 from understudy.models.factory import build_async_client
 from understudy.report import load_latest_report
 from understudy.router.app import create_app
-from understudy.router.demo import SAMPLES_FILE, build_samples
+from understudy.router.demo import SAMPLES_FILE, build_samples, write_snapshot
 from understudy.router.modes import Router
 from understudy.router.replay import ReplayError, replay, save_stats, summarize
 from understudy.router.schemas import Mode, RouterStats
@@ -136,8 +137,8 @@ def stats_table(stats: RouterStats) -> Table:
     return table
 
 
-def demo_export() -> None:
-    """Save the demo's sample invoices, with other models' saved answers beside each one."""
+def demo_export(snapshot_dir: Path = Path("demo-data")) -> None:
+    """Save the demo's samples, and a snapshot of what the demo serves for deploying."""
     config = load_config()
     invoices = read_jsonl(config.pipeline.data_dir / "invoices.jsonl", Invoice)
     heldout = set(config.pipeline.heldout_layouts)
@@ -150,8 +151,10 @@ def demo_export() -> None:
     samples = build_samples(sample_invoices, config.pipeline.data_dir / "traces", models)
     path = config.pipeline.runs_dir / "demo" / SAMPLES_FILE
     write_jsonl(path, samples)
+    snapshot = write_snapshot(samples, config.pipeline.runs_dir, snapshot_dir)
     answers = sum(len(sample.saved_answers) for sample in samples)
     console.print(
-        f"Wrote {len(samples)} samples with {answers} saved answers to {path}, cost $0. "
+        f"Wrote {len(samples)} samples with {answers} saved answers to {path}, "
+        f"and a deploy snapshot of {len(snapshot)} files to {snapshot_dir}/, cost $0. "
         f"Models with no saved answers yet are skipped; rerun after their eval."
     )

@@ -1,0 +1,20 @@
+# The demo API plus Ollama serving the student. Ollama has no published port: only the API reaches it.
+# First run: docker compose up -d, then load the student once (see the README's Deploy section).
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.19
+    volumes:
+      - ollama:/root/.ollama
+      - ./models:/models:ro
+    restart: unless-stopped
+
+volumes:
+  ollama:

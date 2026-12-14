@@ -2,8 +2,15 @@ from pathlib import Path
 
 from understudy.invoices.generator import generate_invoices
 from understudy.models.base import ModelResponse
-from understudy.router.demo import RateLimiter, build_samples, make_answer
-from understudy.schemas import Trace
+from understudy.report import load_latest_report
+from understudy.router.demo import (
+    RateLimiter,
+    build_samples,
+    load_samples,
+    make_answer,
+    write_snapshot,
+)
+from understudy.schemas import Report, Trace
 from understudy.traces import append_jsonl
 
 INVOICE = generate_invoices(1, seed=5)[0]
@@ -66,3 +73,26 @@ def test_rate_limiter_allows_up_to_the_limit_per_window() -> None:
     assert not limiter.allow("a", now=2)
     assert limiter.allow("b", now=2)
     assert limiter.allow("a", now=61)
+
+
+def test_snapshot_holds_samples_latest_report_and_latest_replay(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    for run_id in ["20260101-000000", "20260202-000000"]:
+        (runs_dir / run_id).mkdir(parents=True)
+        (runs_dir / run_id / "report.json").write_text(
+            Report(run_id=run_id, scores=[], total_cost_usd=0).model_dump_json()
+        )
+    replays = runs_dir / "router" / "replays"
+    replays.mkdir(parents=True)
+    (replays / "replay-1.json").write_text("{}")
+    (replays / "replay-2.json").write_text("{}")
+    snapshot_dir = tmp_path / "demo-data"
+    (snapshot_dir / "stale").mkdir(parents=True)
+    samples = build_samples([INVOICE], tmp_path, {})
+    write_snapshot(samples, runs_dir, snapshot_dir)
+    assert load_latest_report(snapshot_dir).run_id == "20260202-000000"
+    assert [path.name for path in (snapshot_dir / "router" / "replays").iterdir()] == [
+        "replay-2.json"
+    ]
+    assert load_samples(snapshot_dir / "demo")[INVOICE.id].id == INVOICE.id
+    assert not (snapshot_dir / "stale").exists()

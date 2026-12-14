@@ -1,5 +1,6 @@
 """The HTTP server: an OpenAI-compatible endpoint that routes requests, and the demo page's API."""
 
+import logging
 import time
 from dataclasses import dataclass, field
 
@@ -30,6 +31,7 @@ from understudy.router.schemas import (
 from understudy.traces import append_jsonl
 
 routes = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -155,7 +157,9 @@ async def student_answer_for(state: AppState, text: str, sample: Sample | None) 
         return state.sample_answers[sample.id].model_copy(update={"cached": True})
     response, error = await try_call(state.student, build_system_prompt(), build_user_prompt(text))
     if response is None:
-        raise HTTPException(503, f"The student model is not answering right now. {error}")
+        # The reason names internal hosts, so it goes to the server log, not to the visitor.
+        logger.warning("Student call failed: %s", error)
+        raise HTTPException(503, "The student model is not answering right now. Try again soon.")
     label = state.config.get_model(state.student.name).label
     expected = sample.answer if sample else None
     answer = make_answer(label, state.student.name, response, text, expected, cached=False)

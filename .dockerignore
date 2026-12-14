@@ -1,0 +1,10 @@
+.venv
+.venv-train
+.git
+.env
+data
+runs
+web
+**/__pycache__
+.pytest_cache
+.ruff_cache

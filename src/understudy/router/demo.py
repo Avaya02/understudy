@@ -1,14 +1,16 @@
 """Pieces of the public demo: sample invoices with saved answers, answer cards, a rate limiter."""
 
+import shutil
 import time
 from pathlib import Path
 
 from understudy.checker import check_reply
 from understudy.evaluate import parse_or_none, score_fields
 from understudy.models.base import ModelResponse
+from understudy.report import load_latest_report, save_report
 from understudy.router.schemas import FieldResult, ModelAnswer, Sample
 from understudy.schemas import Extraction, Invoice, Trace
-from understudy.traces import read_jsonl
+from understudy.traces import read_jsonl, write_jsonl
 
 SAMPLES_FILE = "samples.jsonl"
 
@@ -93,6 +95,27 @@ def build_samples(
 def load_samples(demo_dir: Path) -> dict[str, Sample]:
     """Read the exported samples, keyed by id. None exported yet reads as empty."""
     return {sample.id: sample for sample in read_jsonl(demo_dir / SAMPLES_FILE, Sample)}
+
+
+def write_snapshot(samples: list[Sample], runs_dir: Path, snapshot_dir: Path) -> list[Path]:
+    """Copy what the demo serves into a small folder laid out like runs/, for deploys.
+
+    runs/ is git-ignored; the snapshot is committed so a server can build from the repo alone.
+    """
+    if snapshot_dir.exists():
+        shutil.rmtree(snapshot_dir)
+    written = [snapshot_dir / "demo" / SAMPLES_FILE]
+    write_jsonl(written[0], samples)
+    report = load_latest_report(runs_dir)
+    if report is not None:
+        written.append(save_report(report, snapshot_dir))
+    replays = sorted((runs_dir / "router" / "replays").glob("*.json"))
+    if replays:
+        target = snapshot_dir / "router" / "replays" / replays[-1].name
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(replays[-1], target)
+        written.append(target)
+    return written
 
 
 class RateLimiter:
