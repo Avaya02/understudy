@@ -8,7 +8,8 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-DEFAULT_CONFIG_PATH = Path("understudy.toml")
+# A server can point at another settings file, e.g. one where Ollama runs in a separate container.
+DEFAULT_CONFIG_PATH = Path(os.environ.get("UNDERSTUDY_CONFIG", "understudy.toml"))
 DEFAULT_ENV_PATH = Path(".env")
 
 
@@ -58,7 +59,37 @@ class TrainingSettings(BaseModel):
     gradient_accumulation: int = 2
     output_dir: Path = Path("runs/student")
     gguf_quantization: str = "q8_0"
-    gpu_usd_per_hour: float = 0.90
+    gpu_usd_per_hour: float = 1.99
+
+
+class GoLiveSettings(BaseModel):
+    """The bar the student must clear before the router may give it all traffic."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_checker_pass_rate: float = Field(default=0.75, ge=0, le=1)
+    min_checker_precision: float = Field(default=0.95, ge=0, le=1)
+
+
+class RouterSettings(BaseModel):
+    """Which model the router tries first, which one it falls back to, and the canary share."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    student: str = "student"
+    big_model: str = "gemini"
+    canary_share: float = Field(default=0.1, ge=0, le=1)
+
+
+class DemoSettings(BaseModel):
+    """The public demo API: who may call it, how often, and how many sample invoices it shows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Pydantic copies list defaults per instance, so this is safe to share.
+    allowed_origins: list[str] = ["http://localhost:3000"]
+    tries_per_minute: int = Field(default=10, ge=1)
+    sample_count: int = Field(default=8, ge=1)
 
 
 class Config(BaseModel):
@@ -69,6 +100,9 @@ class Config(BaseModel):
     models: dict[str, ModelSettings]
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
     training: TrainingSettings = Field(default_factory=TrainingSettings)
+    go_live: GoLiveSettings = Field(default_factory=GoLiveSettings)
+    router: RouterSettings = Field(default_factory=RouterSettings)
+    demo: DemoSettings = Field(default_factory=DemoSettings)
 
     def get_model(self, name: str) -> ModelSettings:
         """Return the model with this short name, or raise a clear error."""

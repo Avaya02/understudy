@@ -104,6 +104,25 @@ class ModelScore(StrictModel):
     # Share of invoices with every field right, and share the checker would accept.
     fully_correct_rate: float = Field(default=0.0, ge=0, le=1)
     checker_pass_rate: float = Field(default=0.0, ge=0, le=1)
+    # Of the answers the checker accepted, the share that were fully right.
+    checker_precision: float = Field(default=0.0, ge=0, le=1)
+
+
+class GoLiveCheck(StrictModel):
+    """One line of the go-live bar: what was measured, the minimum, and whether it cleared."""
+
+    name: str
+    value: float = Field(ge=0, le=1)
+    minimum: float = Field(ge=0, le=1)
+    passed: bool
+
+
+class GoLiveVerdict(StrictModel):
+    """Whether the student may take all traffic, with the reason line by line."""
+
+    model: str
+    checks: list[GoLiveCheck]
+    passed: bool
 
 
 class Report(StrictModel):
@@ -113,6 +132,7 @@ class Report(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
     scores: list[ModelScore]
     total_cost_usd: float = Field(ge=0)
+    go_live: GoLiveVerdict | None = None
 
 
 class ChatMessage(StrictModel):
