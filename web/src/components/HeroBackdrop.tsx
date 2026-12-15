@@ -1,6 +1,29 @@
-// The hero's sky, drawn in code: lit noise clouds with a slight colour split, a light streak and fine lines.
-// To use a photo instead, put it in web/public and render <img src="/hero.jpg"> in place of the <svg>.
+// Set to false to go back to the sky drawn in code.
+const USE_PHOTO = false;
+
 export function HeroBackdrop() {
+  return USE_PHOTO ? <PhotoSky /> : <DrawnSky />;
+}
+
+// A generated photo (web/public/hero.webp). Zoomed toward the top-left so the corner watermark falls outside the panel.
+function PhotoSky() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-[#0b0b0b]">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/hero.webp" alt="" className="absolute inset-0 h-full w-full origin-[35%_35%] scale-[1.12] object-cover" />
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 55% 45% at 50% 50%, rgb(0 0 0 / 0.4), transparent 75%), linear-gradient(to bottom, rgb(0 0 0 / 0.15), transparent 40%, rgb(0 0 0 / 0.35))",
+        }}
+      />
+    </div>
+  );
+}
+
+// The sky drawn in code: lit noise clouds with a slight colour split, a light streak and fine lines.
+function DrawnSky() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-[#0b0b0b]">
       <svg

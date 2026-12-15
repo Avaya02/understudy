@@ -32,7 +32,7 @@ export function useApi<T>(path: string): ApiState<T> {
 
 export function apiErrorMessage(error: Error): string {
   if (error instanceof TypeError) {
-    return "The API is not reachable. Start it with: uv run understudy serve --demo-only";
+    return "The live model is offline right now. Clone the repo and run it on your own machine.";
   }
   return error.message;
 }
