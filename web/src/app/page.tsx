@@ -106,7 +106,7 @@ export default function Home() {
         </p>
         <div className="border-t border-white/10">
           <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-[14px] text-text/45 sm:flex-row sm:justify-between sm:px-8">
-            <p>Open source, Apache-2.0. Inspired by Agnost AI (YC S26).</p>
+            <p>Open source, Apache-2.0.</p>
             <a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-text">
               Source on GitHub
             </a>
