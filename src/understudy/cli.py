@@ -19,10 +19,13 @@ from understudy.models.prompts import build_system_prompt
 from understudy.report import (
     build_report,
     field_table,
+    go_live_table,
+    go_live_verdict,
     load_latest_report,
     save_report,
     summary_table,
 )
+from understudy.router.commands import demo_export, replay_command, serve
 from understudy.runner import run_model
 from understudy.schemas import CheckedTrace, Invoice, ModelScore, Trace
 from understudy.traces import read_jsonl, write_jsonl
@@ -261,7 +264,9 @@ def report(rebuild: bool = True) -> None:
     score_paths = sorted(scores_dir(config).glob("*.json"))
     if rebuild and score_paths:
         scores = [ModelScore.model_validate_json(path.read_text()) for path in score_paths]
-        card = build_report(scores)
+        student_scores = [score for score in scores if score.model == config.router.student]
+        verdict = go_live_verdict(student_scores[0], config.go_live) if student_scores else None
+        card = build_report(scores, verdict)
         path = save_report(card, config.pipeline.runs_dir)
     else:
         card = load_latest_report(config.pipeline.runs_dir)
@@ -271,6 +276,8 @@ def report(rebuild: bool = True) -> None:
         raise typer.Exit(1)
     console.print(summary_table(card, model_labels(config)))
     console.print(field_table(card))
+    if card.go_live:
+        console.print(go_live_table(card.go_live))
     where = f"Wrote {path}" if path else "Loaded the latest report"
     console.print(f"{where}. Models: {len(card.scores)}. Run cost ${card.total_cost_usd:.4f}.")
 
@@ -288,3 +295,9 @@ def train_command() -> None:
             ".venv-train/bin/python -m understudy.train.lora"
         )
         raise typer.Exit(1) from error
+
+
+# The router's commands live beside the router; registering them here keeps one CLI.
+app.command(name="serve")(serve)
+app.command(name="replay")(replay_command)
+app.command(name="demo-export")(demo_export)

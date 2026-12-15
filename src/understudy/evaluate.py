@@ -50,13 +50,17 @@ def score_model(
     correct = {field: 0 for field in FIELDS}
     fully_correct = 0
     checker_passes = 0
+    passed_and_correct = 0
     for trace in traces:
         invoice = invoices_by_id[trace.metadata["invoice_id"]]
         scores = score_fields(parse_or_none(trace.output), invoice.answer)
         for field, is_correct in scores.items():
             correct[field] += is_correct
-        fully_correct += all(scores.values())
-        checker_passes += all(result.passed for result in check_reply(trace.output, invoice.text))
+        is_fully_correct = all(scores.values())
+        is_passed = all(result.passed for result in check_reply(trace.output, invoice.text))
+        fully_correct += is_fully_correct
+        checker_passes += is_passed
+        passed_and_correct += is_passed and is_fully_correct
     count = len(traces)
     field_accuracy = {field: correct[field] / count for field in FIELDS}
     return ModelScore(
@@ -68,4 +72,5 @@ def score_model(
         cost_usd=sum(trace.cost_usd for trace in traces),
         fully_correct_rate=fully_correct / count,
         checker_pass_rate=checker_passes / count,
+        checker_precision=passed_and_correct / checker_passes if checker_passes else 0.0,
     )

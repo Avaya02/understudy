@@ -17,6 +17,8 @@ VALID_GST_RATES = {Decimal(rate) for rate in ["0", "0.25", "3", "5", "12", "18",
 DATE_FORMATS = ["%d/%m/%Y", "%Y-%m-%d", "%d-%b-%Y", "%d.%m.%Y", "%d %B %Y", "%d-%m-%Y"]
 DATE_FORMATS += ["%d %b %Y", "%b %d, %Y", "%B %d, %Y"]
 NUMBER_PATTERN = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# CGST Rule 46(b): at most 16 characters, only letters, digits, hyphen and slash.
+INVOICE_NUMBER_PATTERN = re.compile(r"[A-Za-z0-9/-]{1,16}")
 
 
 def make_result(field: str, problems: list[str]) -> CheckResult:
@@ -58,11 +60,16 @@ def close_to(actual: Decimal, expected: Decimal, tolerance: Decimal) -> bool:
 
 
 def check_invoice_number(extraction: Extraction, text: str) -> CheckResult:
-    """The invoice number must be printed on the invoice."""
+    """The invoice number must follow CGST Rule 46, must not be a GSTIN, and must be printed."""
+    number = extraction.invoice_number
+    if not number.strip():
+        return make_result("invoice_number", ["empty"])
     problems = []
-    if not extraction.invoice_number.strip():
-        problems.append("empty")
-    elif not printed_as_token(extraction.invoice_number, text):
+    if not INVOICE_NUMBER_PATTERN.fullmatch(number):
+        problems.append("breaks CGST Rule 46: up to 16 letters, digits, '-' or '/'")
+    if is_valid_gstin(number):
+        problems.append("is a GSTIN, not an invoice number")
+    if not printed_as_token(number, text):
         problems.append("not found in the text")
     return make_result("invoice_number", problems)
 

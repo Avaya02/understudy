@@ -1,0 +1,163 @@
+"""Data shapes for the router and the demo API: what goes over the wire and into the logs."""
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from understudy.schemas import Extraction, Report, StrictModel, new_trace_id, utc_now
+
+
+class Mode(StrEnum):
+    """Who answers: off = big model only, shadow = big model while the student is compared,
+    canary = some requests try the student first, full = every request tries the student first."""
+
+    OFF = "off"
+    SHADOW = "shadow"
+    CANARY = "canary"
+    FULL = "full"
+
+
+class RoutingInfo(StrictModel):
+    """What the router did with one request. Sent back with the answer and logged."""
+
+    request_id: str = Field(default_factory=new_trace_id)
+    created_at: datetime = Field(default_factory=utc_now)
+    run_id: str = "live"  # a replay tags its requests so they can be counted apart
+    mode: Mode
+    served_by: str  # "student" or "big"
+    # The student answered first, the checker rejected it, and the big model answered instead.
+    fallback: bool = False
+    student_passed: bool | None = None  # None when the student was not asked
+    failed_fields: list[str] = Field(default_factory=list)
+    # Shadow mode only: share of fields where the student gave the big model's answer.
+    agreement: float | None = Field(default=None, ge=0, le=1)
+    student_error: str = ""
+    latency_ms: int = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+
+
+class RouterStats(StrictModel):
+    """Totals over many routed requests, such as one replay."""
+
+    run_id: str
+    created_at: datetime = Field(default_factory=utc_now)
+    mode: Mode
+    requests: int = Field(ge=0)
+    errors: int = Field(ge=0)
+    student_served_rate: float = Field(ge=0, le=1)
+    # Share of the student's answers the checker rejected. In canary and full these fell back.
+    fallback_rate: float = Field(ge=0, le=1)
+    # Shadow only: share of requests where both models agreed on every field, and per field.
+    agreement_rate: float | None = Field(default=None, ge=0, le=1)
+    field_agreement: float | None = Field(default=None, ge=0, le=1)
+    # Share of served answers that were fully right. Replays know the answer key; live traffic not.
+    served_correct_rate: float | None = Field(default=None, ge=0, le=1)
+    mean_latency_ms: float = Field(ge=0)
+    total_cost_usd: float = Field(ge=0)
+
+
+class WireMessage(BaseModel):
+    """One message in an OpenAI-style chat. Extra keys some clients send are ignored."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    """An OpenAI-style chat request. Only the messages matter to the router."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    model: str = ""
+    messages: list[WireMessage] = Field(min_length=1)
+
+
+class ChatChoice(StrictModel):
+    index: int = 0
+    message: WireMessage
+    finish_reason: str = "stop"
+
+
+class ChatUsage(StrictModel):
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+
+class ChatCompletion(StrictModel):
+    """An OpenAI-style chat reply, plus what the router did under the "understudy" key."""
+
+    id: str
+    object: str = "chat.completion"
+    created: int
+    model: str
+    choices: list[ChatChoice]
+    usage: ChatUsage
+    understudy: RoutingInfo
+
+
+class FieldResult(StrictModel):
+    """One field of one answer: the checker's verdict, and whether it was right when known."""
+
+    field: str
+    checker_passed: bool
+    reason: str = ""
+    correct: bool | None = None  # None for pasted text, which has no answer key
+
+
+class ModelAnswer(StrictModel):
+    """One model's answer to one invoice, as the demo page shows it."""
+
+    label: str
+    model: str
+    output: str
+    extraction: Extraction | None
+    fields: list[FieldResult]
+    passed: bool
+    latency_ms: int = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+    cached: bool  # a saved answer from an earlier run, not a live call
+
+
+class Sample(StrictModel):
+    """A held-out invoice for the demo, with other models' saved answers to compare against."""
+
+    id: str
+    layout_id: str
+    text: str
+    answer: Extraction
+    saved_answers: list[ModelAnswer]
+
+
+class SampleSummary(StrictModel):
+    """What the sample picker needs."""
+
+    id: str
+    layout_id: str
+    text: str
+
+
+class TryRequest(StrictModel):
+    """Either a sample's id or pasted invoice text."""
+
+    sample_id: str | None = None
+    text: str | None = Field(default=None, max_length=10_000)
+
+
+class TryResult(StrictModel):
+    """The student's live answer, plus saved answers from other models for a sample."""
+
+    text: str
+    student: ModelAnswer
+    comparisons: list[ModelAnswer]
+    answer: Extraction | None
+
+
+class DemoReport(StrictModel):
+    """The latest report card plus the display name of every model in it."""
+
+    report: Report
+    labels: dict[str, str]

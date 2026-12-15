@@ -15,19 +15,25 @@ class OpenAICompatClient:
     """Sends prompts to an OpenAI-compatible /chat/completions endpoint."""
 
     def __init__(
-        self, name: str, settings: ModelSettings, http_client: httpx.Client | None = None
+        self,
+        name: str,
+        settings: ModelSettings,
+        http_client: httpx.Client | None = None,
+        async_http_client: httpx.AsyncClient | None = None,
     ) -> None:
         if settings.base_url is None:
             raise ModelError(f"Model '{name}' needs a base_url in understudy.toml.")
         self.name = name
         self.settings = settings
         self.url = f"{settings.base_url}/chat/completions"
-        # Tests pass in a client with a fake transport, so no real server is needed.
+        # Tests pass in clients with a fake transport, so no real server is needed.
         self.http_client = http_client or httpx.Client(timeout=DEFAULT_TIMEOUT_SECONDS)
+        # Made on first use, inside the router's event loop.
+        self.async_http_client = async_http_client
 
-    def complete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
-        """Send one prompt and return the model's reply."""
-        payload = {
+    def build_payload(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
+        """The request body: the prompt, temperature 0, and Qwen3.5's thinking switched off."""
+        return {
             "model": self.settings.model_id,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -39,18 +45,46 @@ class OpenAICompatClient:
             # Qwen3.5 thinks by default: on Ollama it spent 75 s and 4,000 tokens to say "hi".
             "reasoning_effort": "none",
         }
+
+    def complete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
+        """Send one prompt and return the model's reply."""
         started = time.perf_counter()
         try:
-            response = self.http_client.post(self.url, json=payload)
+            response = self.http_client.post(
+                self.url, json=self.build_payload(system_prompt, user_prompt)
+            )
             response.raise_for_status()
-            body = response.json()
         except httpx.HTTPError as error:
-            raise ModelError(
-                f"Call to {self.name} at {self.url} failed: {error}. Is the server running?"
-            ) from error
+            raise self.call_failed(error) from error
+        return self.to_response(response, started)
+
+    async def acomplete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
+        """The same call as complete(), without blocking other requests. Used by the router."""
+        if self.async_http_client is None:
+            self.async_http_client = httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
+        started = time.perf_counter()
+        try:
+            response = await self.async_http_client.post(
+                self.url, json=self.build_payload(system_prompt, user_prompt)
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            raise self.call_failed(error) from error
+        return self.to_response(response, started)
+
+    def call_failed(self, error: httpx.HTTPError) -> ModelError:
+        """The error to raise when the server cannot be reached or says no."""
+        return ModelError(
+            f"Call to {self.name} at {self.url} failed: {error}. Is the server running?"
+        )
+
+    def to_response(self, response: httpx.Response, started: float) -> ModelResponse:
+        """Read the JSON body and turn it into a ModelResponse."""
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        try:
+            body = response.json()
         except ValueError as error:
             raise ModelError(f"{self.name} returned a reply that is not JSON.") from error
-        latency_ms = round((time.perf_counter() - started) * 1000)
         return parse_chat_response(body, latency_ms, self.settings)
 
 

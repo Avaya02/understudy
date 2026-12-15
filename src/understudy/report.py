@@ -4,12 +4,29 @@ from pathlib import Path
 
 from rich.table import Table
 
-from understudy.schemas import ModelScore, Report, utc_now
+from understudy.config import GoLiveSettings
+from understudy.schemas import GoLiveCheck, GoLiveVerdict, ModelScore, Report, utc_now
 
 INVOICES_PER_COST_UNIT = 1000
 
 
-def build_report(scores: list[ModelScore]) -> Report:
+def make_check(name: str, value: float, minimum: float) -> GoLiveCheck:
+    """One line of the go-live bar."""
+    return GoLiveCheck(name=name, value=value, minimum=minimum, passed=value >= minimum)
+
+
+def go_live_verdict(score: ModelScore, bar: GoLiveSettings) -> GoLiveVerdict:
+    """Compare the student's held-out score with the go-live bar in understudy.toml."""
+    checks = [
+        make_check("Checker pass rate", score.checker_pass_rate, bar.min_checker_pass_rate),
+        make_check("Checker precision", score.checker_precision, bar.min_checker_precision),
+    ]
+    return GoLiveVerdict(
+        model=score.model, checks=checks, passed=all(check.passed for check in checks)
+    )
+
+
+def build_report(scores: list[ModelScore], go_live: GoLiveVerdict | None = None) -> Report:
     """Combine model scores into one report card, weakest model first."""
     ordered = sorted(scores, key=lambda score: score.overall_accuracy)
     created_at = utc_now()
@@ -18,6 +35,7 @@ def build_report(scores: list[ModelScore]) -> Report:
         created_at=created_at,
         scores=ordered,
         total_cost_usd=sum(score.cost_usd for score in scores),
+        go_live=go_live,
     )
 
 
@@ -48,7 +66,8 @@ def summary_table(report: Report, labels: dict[str, str]) -> Table:
     """One row per model: accuracy, fully-correct share, checker pass, latency, cost."""
     table = Table(title=f"Report card {report.run_id} (held-out layouts only)")
     table.add_column("Model")
-    for heading in ["Field accuracy", "Invoices fully right", "Checker pass", "Latency", "$/1k"]:
+    headings = ["Field accuracy", "Invoices fully right", "Checker pass", "Checker precision"]
+    for heading in [*headings, "Latency", "$/1k"]:
         table.add_column(heading, justify="right")
     for score in report.scores:
         table.add_row(
@@ -56,6 +75,7 @@ def summary_table(report: Report, labels: dict[str, str]) -> Table:
             f"{score.overall_accuracy:.1%}",
             f"{score.fully_correct_rate:.1%}",
             f"{score.checker_pass_rate:.1%}",
+            f"{score.checker_precision:.1%}",
             f"{score.mean_latency_ms / 1000:.2f}s",
             f"${cost_per_thousand(score):.2f}",
         )
@@ -72,4 +92,16 @@ def field_table(report: Report) -> Table:
         for field in report.scores[0].field_accuracy:
             row = [f"{score.field_accuracy.get(field, 0):.0%}" for score in report.scores]
             table.add_row(field, *row)
+    return table
+
+
+def go_live_table(verdict: GoLiveVerdict) -> Table:
+    """The go-live bar, line by line, with the overall verdict in the title."""
+    outcome = "ready for all traffic" if verdict.passed else "NOT ready: shadow or canary only"
+    table = Table(title=f"Go-live bar for {verdict.model}: {outcome}")
+    for heading in ["Check", "Measured", "Minimum", "Result"]:
+        table.add_column(heading)
+    for check in verdict.checks:
+        result = "[green]pass[/green]" if check.passed else "[red]fail[/red]"
+        table.add_row(check.name, f"{check.value:.1%}", f"{check.minimum:.0%}", result)
     return table

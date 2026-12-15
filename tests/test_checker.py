@@ -133,6 +133,28 @@ def test_buyer_gstin_invalid_fails() -> None:
     assert failed_fields(make_extraction(buyer_gstin=wrong_gstin), text) == ["buyer_gstin"]
 
 
+def test_invoice_number_with_label_symbol_fails() -> None:
+    # Printed as "#INV/..."; the "#" is a label, and Rule 46 does not allow it in the number.
+    text = SAME_STATE_TEXT.replace("No.: INV", "No.: #INV")
+    extraction = make_extraction(invoice_number="#INV/2026-27/0042")
+    assert failed_fields(extraction, text) == ["invoice_number"]
+
+
+def test_invoice_number_after_label_symbol_passes() -> None:
+    text = SAME_STATE_TEXT.replace("No.: INV", "No.: #INV")
+    assert failed_fields(make_extraction(), text) == []
+
+
+def test_invoice_number_longer_than_sixteen_characters_fails() -> None:
+    text = SAME_STATE_TEXT.replace("INV/2026-27/0042", "INV/2026-27/00042")
+    extraction = make_extraction(invoice_number="INV/2026-27/00042")
+    assert failed_fields(extraction, text) == ["invoice_number"]
+
+
+def test_invoice_number_that_is_a_gstin_fails() -> None:
+    assert failed_fields(make_extraction(invoice_number=SELLER)) == ["invoice_number"]
+
+
 def test_invoice_number_truncated_fails() -> None:
     assert failed_fields(make_extraction(invoice_number="2026-27/0042")) == ["invoice_number"]
 

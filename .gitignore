@@ -16,3 +16,6 @@ runs/
 
 # macOS
 .DS_Store
+
+# Student GGUF for the demo server (docker-compose mounts it into Ollama)
+models/

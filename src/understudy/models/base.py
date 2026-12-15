@@ -33,6 +33,16 @@ class ModelClient(Protocol):
         ...
 
 
+class AsyncModelClient(Protocol):
+    """A client the router can await: anything with a name and an acomplete() method."""
+
+    name: str
+
+    async def acomplete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
+        """Send one prompt without blocking and return the model's reply."""
+        ...
+
+
 def estimate_cost(settings: ModelSettings, input_tokens: int, output_tokens: int) -> float:
     """Return the USD cost of one call, from the per-million-token prices in config."""
     input_cost = input_tokens * settings.input_usd_per_million / TOKENS_PER_MILLION
