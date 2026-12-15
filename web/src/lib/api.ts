@@ -132,6 +132,33 @@ export const FIELD_NAMES: Record<keyof Extraction, string> = {
   grand_total: "Grand total",
 };
 
+export const FIELDS = Object.keys(FIELD_NAMES) as (keyof Extraction)[];
+
+// Display names for the models the report card scores, in the order the page lists them.
+export const MODEL_ORDER = ["regex", "qwen-2b", "student", "qwen-9b", "gemini"];
+export const MODEL_NAMES: Record<string, string> = {
+  regex: "Regex",
+  "qwen-2b": "Base 2B",
+  student: "Student 2B",
+  "qwen-9b": "Teacher 9B",
+  gemini: "Gemini",
+};
+export const STUDENT = "student";
+export const BASE_MODEL = "qwen-2b";
+export const BIG_MODEL = "gemini";
+
+export function serial(invoiceId: string): string {
+  return `No. ${invoiceId.replace(/^inv-/, "")}`;
+}
+
+export function seconds(milliseconds: number): string {
+  return `${(milliseconds / 1000).toFixed(1)} s`;
+}
+
+export function dollars(usd: number): string {
+  return usd === 0 ? "$0" : `$${usd.toFixed(4)}`;
+}
+
 export function pct(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined) return "n/a";
   return `${(value * 100).toFixed(digits)}%`;

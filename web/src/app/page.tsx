@@ -1,132 +1,116 @@
-import { HeadlineStats } from "@/components/HeadlineStats";
-import { ReportCard } from "@/components/ReportCard";
-import { RouterPanel } from "@/components/RouterPanel";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import type { ReactNode } from "react";
+import { HeroBackdrop } from "@/components/HeroBackdrop";
+import { CheckIcon, FallbackIcon, GitHubIcon, LogoIcon, StudentIcon } from "@/components/Icons";
 import { TryIt } from "@/components/TryIt";
-import { Section } from "@/components/ui";
 
 const REPO_URL = "https://github.com/Avaya02/understudy";
 
-const STEPS = [
-  { name: "Generate", text: "Synthetic GST invoices in 12 layouts, each with an answer key." },
-  { name: "Teach", text: "Qwen3.5-9B extracts every invoice. Each call is saved as a trace." },
-  { name: "Check", text: "Label-free rules accept or reject each answer. The key is never used." },
-  { name: "Train", text: "LoRA fine-tune of Qwen3.5-2B on the answers that passed." },
-  { name: "Evaluate", text: "Every model scored on 3 layouts held out of training." },
-  { name: "Route", text: "Shadow, canary, full. Checker fails fall back to the big model." },
-];
-
-const NAV = [
-  { href: "#try", label: "Try it" },
-  { href: "#report", label: "Report card" },
-  { href: "#router", label: "Router" },
+const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
+  {
+    icon: <StudentIcon />,
+    title: "Learns one job",
+    text: "A 9B teacher answers thousands of examples. Only answers that pass the checker become training data for a 2B student.",
+  },
+  {
+    icon: <CheckIcon />,
+    title: "Checked on every call",
+    text: "Rules test what can be tested without an answer key: GSTIN check digits, the tax arithmetic, and that every value is on the page.",
+  },
+  {
+    icon: <FallbackIcon />,
+    title: "The big model as a safety net",
+    text: "When the checker rejects the student's answer, the router asks the big model instead. The caller never sees the difference.",
+  },
 ];
 
 export default function Home() {
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-bg/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5">
-          <a href="#" className="flex items-center gap-2 font-semibold tracking-tight text-ink">
-            <span className="grid size-6 place-items-center rounded-md bg-accent font-mono text-xs text-white">u</span>
-            understudy
+      <header className="flex h-20 items-center justify-between px-5 sm:px-8">
+        <a href="#" className="flex items-center gap-3 text-text">
+          <LogoIcon />
+          <span className="text-[19px] font-medium tracking-tight">Understudy</span>
+        </a>
+        <div className="flex items-center gap-3">
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Understudy on GitHub"
+            className="grid size-10 place-items-center rounded-full border border-white/10 text-text/80 transition-colors hover:border-white/25 hover:text-text"
+          >
+            <GitHubIcon />
           </a>
-          <nav className="flex items-center gap-1 text-sm">
-            {NAV.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="hidden rounded-md px-3 py-1.5 text-muted transition-colors hover:text-ink sm:block"
-              >
-                {item.label}
-              </a>
-            ))}
-            <a
-              href={REPO_URL}
-              className="rounded-md px-3 py-1.5 text-muted transition-colors hover:text-ink"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub
-            </a>
-            <ThemeToggle />
-          </nav>
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-full bg-text px-5 py-2.5 text-[15px] font-medium text-bg transition-opacity hover:opacity-85"
+          >
+            Get started
+          </a>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5">
-        <section className="pt-16 pb-14 sm:pt-24">
-          <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-muted">
-            <span className="size-1.5 rounded-full bg-accent" />
-            Open-source kit · Apache-2.0
-          </p>
-          <h1 className="mt-6 max-w-3xl text-4xl font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl">
-            Train a small model to take over one job from a big one, and prove it is good enough.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-            Understudy distils one narrow task, reading Indian GST invoices into JSON, into a 2B model that runs on a
-            laptop. It measures the result on layouts the model never saw, and routes traffic to it only where a
-            label-free checker can vouch for the answer.
-          </p>
-          <div className="mt-10">
-            <HeadlineStats />
+      <main className="flex-1">
+        <section className="relative mx-2 flex min-h-[calc(100svh-5.5rem)] items-center justify-center overflow-hidden rounded-[28px] px-6 py-24 sm:mx-3">
+          <HeroBackdrop />
+          <div className="relative mx-auto max-w-3xl text-center">
+            <h1 className="text-[44px] leading-[1.02] font-medium tracking-[-0.035em] text-balance text-white sm:text-[76px]">
+              Small models that take over one job
+            </h1>
+            <p className="mx-auto mt-7 max-w-xl text-[17px] leading-7 text-pretty text-white/75 sm:text-[19px]">
+              Understudy trains a 2B model to do one narrow task your big model does today, and checks every answer
+              before it ships.
+            </p>
+            <a
+              href="#try"
+              className="mt-10 inline-block rounded-full bg-white px-7 py-3.5 text-[16px] font-medium text-black transition-opacity hover:opacity-85"
+            >
+              Try it live
+            </a>
           </div>
         </section>
 
-        <section aria-label="How it works" className="pb-16">
-          <ol className="grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-6">
-            {STEPS.map((step, index) => (
-              <li key={step.name} className="bg-surface px-4 py-4">
-                <p className="font-mono text-[11px] text-faint">0{index + 1}</p>
-                <p className="mt-1 text-sm font-medium text-ink">{step.name}</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{step.text}</p>
-              </li>
+        <section className="mx-auto max-w-6xl px-5 pt-28 sm:px-8">
+          <div className="grid border-y border-white/10 md:grid-cols-3 md:divide-x md:divide-white/10">
+            {FEATURES.map((feature) => (
+              <div key={feature.title} className="border-b border-white/10 px-1 py-10 last:border-b-0 md:border-b-0 md:px-10">
+                <span className="text-text/85">{feature.icon}</span>
+                <h2 className="mt-7 text-[21px] font-medium tracking-tight">{feature.title}</h2>
+                <p className="mt-3 text-[16px] leading-7 text-text/55">{feature.text}</p>
+              </div>
             ))}
-          </ol>
+          </div>
         </section>
 
-        <Section
-          id="try"
-          eyebrow="Try it"
-          title="Run the trained student on an invoice"
-          description="Samples come from the held-out layouts, taken in file order rather than hand-picked. The base model's and the big model's answers beside them are saved from the evaluation run."
-        >
-          <TryIt />
-        </Section>
-
-        <Section
-          id="report"
-          eyebrow="Report card"
-          title="How every model did on unseen layouts"
-          description="The only source of numbers on this page, the README and anything else. Losses are shown as plainly as wins."
-        >
-          <ReportCard />
-        </Section>
-
-        <Section
-          id="router"
-          eyebrow="Router"
-          title="Switching traffic over safely"
-          description="Before the student takes real traffic, the router runs it in the big model's shadow and records how often they agree."
-        >
-          <RouterPanel />
-        </Section>
+        <section id="try" className="mx-auto max-w-6xl scroll-mt-6 px-5 pt-32 sm:px-8">
+          <h2 className="text-[34px] leading-tight font-medium tracking-[-0.025em] sm:text-[44px]">
+            Watch it read an invoice
+          </h2>
+          <p className="mt-4 max-w-xl text-[17px] leading-7 text-text/55">
+            The first job: turning the text of an Indian GST invoice into JSON. Every invoice here is synthetic.
+          </p>
+          <div className="mt-10">
+            <TryIt />
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-xs leading-relaxed text-muted sm:flex-row sm:justify-between">
-          <p className="max-w-xl">
-            Every invoice here is synthetic: generated by code, with made-up businesses and random GSTINs that only
-            follow the format rules. Any match with a real business is chance. Do not paste real invoices.
-          </p>
-          <p className="sm:text-right">
-            Inspired by Agnost AI (YC S26).
-            <br />
-            Apache-2.0 ·{" "}
-            <a href={REPO_URL} className="underline underline-offset-2 hover:text-ink" target="_blank" rel="noreferrer">
+      <footer className="mt-32 overflow-hidden">
+        <p
+          aria-hidden
+          className="-mb-[0.22em] text-center text-[19vw] leading-none font-semibold tracking-[-0.06em] text-white/[0.05] select-none"
+        >
+          Understudy
+        </p>
+        <div className="border-t border-white/10">
+          <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-[14px] text-text/45 sm:flex-row sm:justify-between sm:px-8">
+            <p>Open source, Apache-2.0. Inspired by Agnost AI (YC S26).</p>
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-text">
               Source on GitHub
             </a>
-          </p>
+          </div>
         </div>
       </footer>
     </div>
