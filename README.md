@@ -8,19 +8,20 @@ Understudy is an open-source Python kit. Version 1 does one job: it turns the te
 
 ## Headline results
 
-From the latest report card (run `20261214-220711`): 150 held-out invoices in 3 layouts no model trained on.
+From the latest report card (run `20261214-235933`): 150 held-out invoices in 3 layouts no model trained on.
 
-| | Student 2B, trained | Base 2B, before training | Teacher 9B |
-| --- | ---: | ---: | ---: |
-| Field accuracy | **95.3%** | 90.7% | 98.3% |
-| Invoices with every field right | **60.0%** | 46.0% | 81.3% |
-| Answers the checker accepts | **62.0%** | 46.0% | 83.3% |
-| Of those, fully right (checker precision) | **96.8%** | 100.0% | 97.6% |
+| | Student 2B, trained | Base 2B, before training | Teacher 9B | Gemini 3.1 Flash-Lite |
+| --- | ---: | ---: | ---: | ---: |
+| Field accuracy | **95.3%** | 90.7% | 98.3% | 99.3% |
+| Invoices with every field right | **60.0%** | 46.0% | 81.3% | 99.3% |
+| Answers the checker accepts | **62.0%** | 46.0% | 83.3% | 99.3% |
+| Of those, fully right (checker precision) | **96.8%** | 100.0% | 97.6% | 100.0% |
+| Cost per 1,000 invoices | **$0.00** | $0.00 | $0.00 | $1.09 |
 
 - Training helped most on place of supply (71% → 97%) and CGST (89% → 100%).
 - It made **invoice number slightly worse** (67% → 64%). On one held-out layout the student copies the `#` from the label into the number.
 - The student is **not yet past the go-live bar.** It needs 75% of answers accepted by the checker and has 62%. The router keeps it in shadow or canary mode.
-- Gemini 3.1 Flash-Lite, the big model it should replace, has not been scored yet. Its row will appear in the report card after `understudy eval --model gemini`.
+- **Gemini is still far ahead on whole invoices:** 99.3% fully right against the student's 60.0%. The student costs nothing per call and runs on a laptop; Gemini costs $1.09 per 1,000 invoices. The router exists for exactly this gap: the student answers where the checker trusts it, and Gemini answers the rest.
 
 ## How it works
 
@@ -125,30 +126,33 @@ The checker and the JSON schema in v1 are specific to GST invoices; another job 
 
 ## Full report card
 
-150 held-out invoices (layouts L10, L11, L12). Latency is from the GPU evaluation run with Ollama. Local models cost nothing per call.
+150 held-out invoices (layouts L10, L11, L12). Latency for local models is from the GPU evaluation run with Ollama; Gemini's is over the network from a laptop. Local models cost nothing per call. Total eval cost: $0.16.
 
-| Model | Field accuracy | Fully right | Checker pass | Checker precision | Mean latency |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Rules only (regex) | 50.9% | 0.0% | 0.0% | n/a | 0 ms |
-| Student before training (Qwen3.5-2B, Q8_0) | 90.7% | 46.0% | 46.0% | 100.0% | 5,560 ms |
-| **Student after training** | **95.3%** | **60.0%** | **62.0%** | **96.8%** | **3,373 ms** |
-| Teacher (Qwen3.5-9B) | 98.3% | 81.3% | 83.3% | 97.6% | 8,154 ms |
+| Model | Field accuracy | Fully right | Checker pass | Checker precision | Mean latency | Cost / 1k |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rules only (regex) | 50.9% | 0.0% | 0.0% | n/a | 0 ms | $0.00 |
+| Student before training (Qwen3.5-2B, Q8_0) | 90.7% | 46.0% | 46.0% | 100.0% | 5,560 ms | $0.00 |
+| **Student after training** | **95.3%** | **60.0%** | **62.0%** | **96.8%** | **3,373 ms** | **$0.00** |
+| Teacher (Qwen3.5-9B) | 98.3% | 81.3% | 83.3% | 97.6% | 8,154 ms | $0.00 |
+| Big model (Gemini 3.1 Flash-Lite) | 99.3% | 99.3% | 99.3% | 100.0% | 1,462 ms | $1.09 |
 
 Accuracy by field:
 
-| Field | Regex | Base 2B | Student 2B | Teacher 9B |
-| --- | ---: | ---: | ---: | ---: |
-| invoice_number | 0% | 67% | 64% | 85% |
-| invoice_date | 67% | 99% | 100% | 100% |
-| seller_gstin | 70% | 99% | 100% | 100% |
-| buyer_gstin | 70% | 85% | 91% | 100% |
-| place_of_supply | 69% | 71% | 97% | 99% |
-| line_items | 0% | 92% | 97% | 98% |
-| taxable_total | 0% | 96% | 100% | 100% |
-| cgst | 85% | 89% | 100% | 100% |
-| sgst | 85% | 100% | 100% | 100% |
-| igst | 82% | 100% | 100% | 100% |
-| grand_total | 33% | 100% | 100% | 100% |
+| Field | Regex | Base 2B | Student 2B | Teacher 9B | Gemini |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| invoice_number | 0% | 67% | 64% | 85% | 99% |
+| invoice_date | 67% | 99% | 100% | 100% | 99% |
+| seller_gstin | 70% | 99% | 100% | 100% | 99% |
+| buyer_gstin | 70% | 85% | 91% | 100% | 99% |
+| place_of_supply | 69% | 71% | 97% | 99% | 99% |
+| line_items | 0% | 92% | 97% | 98% | 99% |
+| taxable_total | 0% | 96% | 100% | 100% | 99% |
+| cgst | 85% | 89% | 100% | 100% | 99% |
+| sgst | 85% | 100% | 100% | 100% | 99% |
+| igst | 82% | 100% | 100% | 100% | 99% |
+| grand_total | 33% | 100% | 100% | 100% | 99% |
+
+Gemini's one miss was a single reply that was not valid JSON (a trailing comma), so every field of that invoice counts as wrong. Every model is held to the same rule.
 
 Go-live bar, from `understudy.toml`:
 
@@ -166,7 +170,7 @@ Go-live bar, from `understudy.toml`:
 - 12 layouts is far fewer than real-world variety. Held-out layouts measure generalisation to unseen formats, but only to formats written by the same generator.
 - The checker cannot catch every wrong answer. 3.2% of the answers it accepted from the student had at least one wrong field.
 - **The go-live bar was written after the first training run, not before as planned.** The thresholds are reasonable, but they were not fixed blind.
-- The Gemini baseline and the 1,000-request router replay are not in this report card yet.
+- The 1,000-request router replay has not been run yet.
 
 ## Deploy
 
