@@ -28,6 +28,14 @@ provider = "openai_compat"
 model_id = "understudy-student"
 base_url = "http://localhost:11434/v1"
 
+# The router itself, so a client such as the example agent can call it like any model.
+# Start it first with: understudy serve. Its replies say who answered and what it cost.
+[models.router]
+label = "Understudy router"
+provider = "openai_compat"
+model_id = "understudy-router"
+base_url = "http://127.0.0.1:8000/v1"
+
 # The rules-only baseline: regular expressions, no model at all.
 [models.regex]
 label = "Rules only (regex)"
@@ -77,6 +85,12 @@ student = "student"
 big_model = "gemini"
 # Share of requests the student answers first in canary mode.
 canary_share = 0.1
+
+[agent]
+# The model the example agent's extract step calls. "router" goes through understudy serve.
+model = "router"
+# Invoices with a grand total above this many rupees always go to a person, whatever the checks say.
+approval_limit = 500000
 
 [demo]
 # Web pages allowed to call the demo API from a browser.

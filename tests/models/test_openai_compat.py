@@ -58,6 +58,24 @@ def test_returns_text_tokens_and_zero_cost_for_local_model() -> None:
     assert response.latency_ms >= 0
 
 
+def test_reads_which_model_answered() -> None:
+    body = {**GOOD_BODY, "model": "understudy-student"}
+
+    response = make_client(reply_with(200, body)).complete("s", "u")
+
+    assert response.answered_by == "understudy-student"
+
+
+def test_uses_the_cost_the_router_reports() -> None:
+    # Through the router, the big model may have answered, so the local price of 0 is wrong.
+    body = {**GOOD_BODY, "model": "gemini", "understudy": {"cost_usd": 0.0012}}
+
+    response = make_client(reply_with(200, body)).complete("s", "u")
+
+    assert response.cost_usd == 0.0012
+    assert response.answered_by == "gemini"
+
+
 def test_server_error_raises_model_error() -> None:
     client = make_client(reply_with(500, {"error": "boom"}))
 

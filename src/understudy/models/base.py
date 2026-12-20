@@ -21,6 +21,8 @@ class ModelResponse:
     output_tokens: int
     latency_ms: int
     cost_usd: float
+    # The model the server says answered. Through the router: the student or the big model.
+    answered_by: str = ""
 
 
 class ModelClient(Protocol):

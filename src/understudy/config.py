@@ -2,6 +2,7 @@
 
 import os
 import tomllib
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -94,6 +95,17 @@ class DemoSettings(BaseModel):
     compare_models: list[str] = ["qwen-2b", "gemini"]
 
 
+class AgentSettings(BaseModel):
+    """The example accounts-payable agent: the model it calls, and when a person must approve."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # A model name from [models]; "router" sends the agent's calls through understudy serve.
+    model: str = "router"
+    # Invoices with a grand total above this many rupees always go to a person.
+    approval_limit: Decimal = Field(default=Decimal("500000"), gt=0)
+
+
 class Config(BaseModel):
     """Everything in understudy.toml."""
 
@@ -105,6 +117,7 @@ class Config(BaseModel):
     go_live: GoLiveSettings = Field(default_factory=GoLiveSettings)
     router: RouterSettings = Field(default_factory=RouterSettings)
     demo: DemoSettings = Field(default_factory=DemoSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
 
     def get_model(self, name: str) -> ModelSettings:
         """Return the model with this short name, or raise a clear error."""

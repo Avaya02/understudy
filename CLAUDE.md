@@ -17,7 +17,9 @@ v1 does one job: turn the text of an Indian GST invoice into JSON.
 7. **Serve:** an OpenAI-compatible router with four modes: off, shadow, canary, full. A student answer that fails the checker falls back to Gemini.
 8. **Demo:** one read-only web page.
 
-Not in v1: PDFs or images, logins or accounts, billing, more than one UI page, a second job, Kubernetes or microservices.
+**v2** builds the loop around a real agent, the way a team would use the kit. An example accounts-payable agent, written with LangGraph, calls the router for its extraction step. Every agent step is traced with OpenTelemetry. Understudy reads those traces, finds where answers fail, turns each failure pattern into an eval set, trains a better student on fresh teacher answers, and moves traffic only when the evals prove it is safe.
+
+Not in scope: PDFs or images, logins or accounts, billing, more than one UI page, a second distilled job, Kubernetes or microservices. The agent is an example client of the kit, not a product.
 
 ## Working with Avaya
 
@@ -40,6 +42,7 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 | Backup for any Qwen3.5 role | Gemma 4 (E2B as the student) | Same as the role it replaces |
 
 - **Never train on Gemini outputs.** Gemini's API terms bar using it to develop competing models. Training data comes only from Apache-2.0 models.
+- The agent's traces often hold Gemini answers (whenever the router serves the big model). Ingested traces keep the model that answered, and curate takes only the teacher's answers. Use the agent's inputs freely; re-run the teacher on them for training answers.
 - Model names and ids live in `understudy.toml`, never in code. Confirm exact Hugging Face ids at setup.
 - Gemini calls: thinking off; Batch API for any run over 500 requests.
 
@@ -50,6 +53,7 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 - Typer for the CLI; Rich for tables, progress bars and colour.
 - `google-genai` for Gemini; `httpx` for vLLM and Ollama, which both speak the OpenAI API.
 - FastAPI and Uvicorn for the router and the demo API.
+- LangGraph for the example agent; the OpenTelemetry SDK for its traces.
 - Optional dependency groups: `train` (Unsloth, or TRL with PEFT; installed only on the GPU pod) and `mlx` (mlx-lm for small Mac tests).
 - `web/`: Next.js App Router, TypeScript, Tailwind.
 - A Dockerfile for the API. Apache-2.0 license.
@@ -78,22 +82,32 @@ understudy/
 │   ├── traces.py             # read and write JSONL traces
 │   ├── models/
 │   │   ├── base.py           # the ModelClient interface
-│   │   ├── openai_compat.py  # vLLM, Ollama and the served student
+│   │   ├── factory.py        # builds the right client for a model name
+│   │   ├── openai_compat.py  # vLLM, Ollama, the served student and the router
 │   │   ├── gemini.py         # the big model, with cost tracking
 │   │   └── prompts.py        # the extraction prompt
+│   ├── runner.py             # run a model over invoices, cached by input hash
 │   ├── regex_baseline.py     # the rules-only baseline
 │   ├── curate.py             # filter, dedupe, split by layout
 │   ├── train/
-│   │   ├── lora.py           # LoRA training, GPU pod only
-│   │   └── export.py         # merge and export to GGUF
+│   │   └── lora.py           # LoRA training and GGUF export, GPU only
 │   ├── evaluate.py           # run a model on held-out data, score fields
 │   ├── report.py             # report card JSON and Rich tables
-│   └── router/
-│       ├── app.py            # FastAPI: /v1/chat/completions and the demo API
-│       ├── modes.py          # off, shadow, canary, full
-│       └── replay.py         # replay requests, log agreement and fallback
+│   ├── router/
+│   │   ├── app.py            # FastAPI: /v1/chat/completions and the demo API
+│   │   ├── modes.py          # off, shadow, canary, full
+│   │   ├── replay.py         # replay requests, log agreement and fallback
+│   │   ├── demo.py           # demo samples, snapshot and rate limit
+│   │   ├── schemas.py        # router and demo API shapes
+│   │   └── commands.py       # serve, replay and demo-export
+│   ├── agent/                # v2
+│   │   ├── graph.py          # the LangGraph accounts-payable agent
+│   │   ├── commands.py       # the agent command
+│   │   └── tracing.py        # OpenTelemetry setup and span export (v2 step 2)
+│   ├── ingest.py             # OpenTelemetry spans to Trace rows (v2 step 2)
+│   └── mining.py             # failure clusters to eval sets (v2 step 3)
 ├── web/                      # Next.js demo page
-├── scripts/pod_setup.sh      # one-command setup on a RunPod pod
+├── scripts/                  # GPU setup: Modal (used in v1) and RunPod
 ├── data/                     # git-ignored
 ├── runs/                     # git-ignored, one folder per run
 └── tests/                    # mirrors src/understudy
@@ -123,6 +137,9 @@ The trace format is the kit's public input: people bring their own logs in it. K
 | `understudy report` | Prints the latest report card |
 | `understudy serve --mode shadow` | Starts the router |
 | `understudy replay --requests 1000` | Replays requests through the router |
+| `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router by default |
+| `understudy ingest` | v2 step 2: turns the agent's OpenTelemetry spans into traces |
+| `understudy mine` | v2 step 3: finds and names failure clusters, writes eval sets |
 
 Every command ends with a short Rich summary: what it read, what it wrote, counts, time and cost.
 
@@ -167,6 +184,20 @@ Professional, but readable by someone in their first month of Python.
 | 4 | Router with shadow, canary and full; checker fallback to Gemini; `replay` | 1,000 replayed requests log agreement and fallback rate |
 | 5 | Demo API and page, Dockerfile, deploy (API on the VPS with Coolify, web on Vercel), README | Someone else runs the demo from the README alone |
 | 6 | Buffer and polish; publish the repo, and the student on Hugging Face with a model card | Repo and model public, demo live, CI green |
+
+v1 status (2026-12-20): weeks 0 to 5 are built, except the replay and the deploy. The student beats regex and its base model, but does not clear the go-live bar (checker pass 62.0% against 75%). The rest of v1 moves into v2 step 5.
+
+### v2: the loop around a real agent
+
+| Step | Build | Done when |
+| --- | --- | --- |
+| 1. Agent | `agent/graph.py`: an accounts-payable agent in LangGraph (extract, validate, then approve or send to review). Its extract step calls `[agent] model`, the router by default, like any OpenAI-compatible API; `understudy agent` | With the router running, `understudy agent --count 20` prints each invoice's decision, the reasons, and which model answered |
+| 2. Tracing | OpenTelemetry spans for every agent step, named by the GenAI semantic conventions and written to `data/otel/`; `ingest.py` turns the model-call spans into Trace rows; `understudy ingest` | `check`, `curate` and `eval` run on traces the agent wrote |
+| 3. Failure mining | `mining.py`: embed the traces the checker rejected, cluster them, and have the teacher name each cluster; each cluster becomes an eval set in `data/evals/`; `understudy mine` | `understudy mine` lists named failure clusters with counts, and `understudy eval` scores each set |
+| 4. Close the loop | Fresh teacher answers for the biggest clusters, retraining, and an eval gate: a new student must beat the last one on every cluster set and on the held-out layouts | The student clears the go-live bar, or the report card says plainly why not |
+| 5. Ship | The 1,000-request replay, the API deployed, the student on Hugging Face with a model card, a demo GIF, README v2 | Demo live, model public, CI green |
+
+LangGraph and OpenTelemetry were approved on 2026-12-20. Ask before adding the embedding and clustering libraries for step 3.
 
 ## Demo page
 

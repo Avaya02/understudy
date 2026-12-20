@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
+from understudy.agent.commands import agent_command
 from understudy.checker import FIELDS, check_reply
 from understudy.config import Config, load_config
 from understudy.curate import CurateError, curate
@@ -297,7 +298,8 @@ def train_command() -> None:
         raise typer.Exit(1) from error
 
 
-# The router's commands live beside the router; registering them here keeps one CLI.
+# The router's and the agent's commands live beside their code; registering them keeps one CLI.
 app.command(name="serve")(serve)
 app.command(name="replay")(replay_command)
 app.command(name="demo-export")(demo_export)
+app.command(name="agent")(agent_command)
