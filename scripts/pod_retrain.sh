@@ -4,7 +4,8 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 WORKERS="${WORKERS:-8}"
-STUDENT="student-v2"
+# The new student is named after its output folder in understudy.toml, e.g. runs/student-v3.
+STUDENT="$(uv run python -c 'from understudy.config import load_config; print(load_config().training.output_dir.name)')"
 
 if [ ! -f data/evals/frozen/exam-v1.jsonl ]; then
   echo "data/evals is missing, so eval invoices could leak into training. Upload data/ first." >&2

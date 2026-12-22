@@ -43,36 +43,36 @@ def test_adding_the_same_batch_twice_changes_nothing() -> None:
 
 
 def test_generate_add_keeps_the_invoices_already_there(project: Path) -> None:
-    run("generate", "--count", "26")
+    run("generate", "--count", "30")
     first = read_jsonl(project / "data" / "invoices.jsonl", Invoice)
     run("generate", "--count", "5", "--seed", "9", "--layout", "L12", "--add")
     both = read_jsonl(project / "data" / "invoices.jsonl", Invoice)
-    assert both[:26] == first
-    assert len(both) == 31
+    assert both[:30] == first
+    assert len(both) == 35
 
 
 def test_regex_goes_from_exam_to_report_card(project: Path) -> None:
-    run("generate", "--count", "26")
+    run("generate", "--count", "30")
     run("eval", "--model", "regex")
     run("report")
     assert len(list((project / "runs").glob("*/report.json"))) == 1
 
 
 def test_a_limited_eval_does_not_save_a_score(project: Path) -> None:
-    run("generate", "--count", "26")
+    run("generate", "--count", "30")
     run("eval", "--model", "regex", "--limit", "3")
     assert not (project / "runs" / "scores" / "regex.json").exists()
 
 
 def test_gate_without_scores_says_what_to_run(project: Path) -> None:
-    run("generate", "--count", "26")
+    run("generate", "--count", "30")
     result = runner.invoke(app, ["gate", "--candidate", "student-v2"])
     assert result.exit_code == 1
     assert "eval --model student" in result.output
 
 
 def test_a_score_from_an_older_exam_is_left_out(project: Path) -> None:
-    run("generate", "--count", "26")
+    run("generate", "--count", "30")
     run("eval", "--model", "regex")
     path = project / "runs" / "scores" / "regex.json"
     score = ModelScore.model_validate_json(path.read_text())

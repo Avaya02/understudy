@@ -126,14 +126,31 @@ def check_place_of_supply(extraction: Extraction, text: str) -> CheckResult:
     return make_result("place_of_supply", problems)
 
 
+def description_problems(description: str, hsn_code: str, text: str) -> list[str]:
+    """A description must be printed, and printed in full: "Rice" fails for "Rice 25 kg bag"."""
+    words = [re.escape(word) for word in description.split()]
+    if not words:
+        return ["description is empty"]
+    # After the words, capture a next word that is only one space away.
+    pattern = r"(?<![0-9A-Za-z])" + r"\s+".join(words) + r"(?![0-9A-Za-z])(?: ([0-9A-Za-z]+))?"
+    next_words = re.findall(pattern, text, flags=re.IGNORECASE)
+    if not next_words:
+        return ["description not found"]
+    if any(word in ("", hsn_code) for word in next_words):
+        return []
+    return ["description is cut short"]
+
+
 def check_line_items(extraction: Extraction, text: str, numbers: set[Decimal]) -> CheckResult:
-    """Each line needs a printed HSN code, a real rate, and quantity x price = value."""
+    """Each line needs a printed name and HSN code, a real rate, and quantity x price = value."""
     problems = []
     if not extraction.line_items:
         problems.append("no line items")
     for number, item in enumerate(extraction.line_items, start=1):
         if item.hsn_code in item.description:
             problems.append(f"line {number}: description contains the HSN code")
+        for problem in description_problems(item.description, item.hsn_code, text):
+            problems.append(f"line {number}: {problem}")
         if not printed_as_token(item.hsn_code, text):
             problems.append(f"line {number}: HSN {item.hsn_code} not found")
         if item.gst_rate not in VALID_GST_RATES:

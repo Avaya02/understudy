@@ -1,7 +1,13 @@
 from datetime import date
 from decimal import Decimal
 
-from understudy.checker import FIELDS, check_extraction, check_reply, numbers_in_text
+from understudy.checker import (
+    FIELDS,
+    check_extraction,
+    check_reply,
+    description_problems,
+    numbers_in_text,
+)
 from understudy.invoices.gstin import check_character
 from understudy.schemas import Extraction, LineItem
 
@@ -216,6 +222,27 @@ def test_line_item_description_with_hsn_code_fails() -> None:
     items = make_extraction().line_items
     items[0] = items[0].model_copy(update={"description": "Steel bolts (HSN 73181500)"})
     assert failed_fields(make_extraction(line_items=items)) == ["line_items"]
+
+
+def test_line_item_description_not_printed_fails() -> None:
+    items = make_extraction().line_items
+    items[0] = items[0].model_copy(update={"description": "Imaginary product"})
+    assert failed_fields(make_extraction(line_items=items)) == ["line_items"]
+
+
+def test_description_cut_short_fails() -> None:
+    text = "1) Basmati rice 25 kg bag\n   HSN 10063020"
+    assert description_problems("Basmati rice", "10063020", text) == ["description is cut short"]
+    assert description_problems("Basmati rice 25 kg bag", "10063020", text) == []
+
+
+def test_description_followed_by_its_hsn_code_or_a_column_gap_passes() -> None:
+    assert description_problems("Copper wire", "7408", "Copper wire 7408 12") == []
+    assert description_problems("Copper wire", "7408", "COPPER WIRE     12  7408") == []
+
+
+def test_description_empty_fails() -> None:
+    assert description_problems(" ", "7408", "Copper wire 7408") == ["description is empty"]
 
 
 def test_line_item_impossible_rate_fails() -> None:

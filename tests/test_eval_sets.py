@@ -14,11 +14,12 @@ from understudy.eval_sets import (
     training_invoices,
 )
 from understudy.invoices.generator import generate_invoices
+from understudy.invoices.layouts import LAYOUTS
 from understudy.paths import evals_dir, invoices_path
 from understudy.traces import write_jsonl
 
 REPO_CONFIG = load_config(Path(__file__).parent.parent / "understudy.toml")
-INVOICES = generate_invoices(39, seed=6)
+INVOICES = generate_invoices(3 * len(LAYOUTS), seed=6)
 
 
 @pytest.fixture
@@ -68,4 +69,4 @@ def test_training_skips_heldout_layouts_and_eval_set_invoices(config: Config) ->
     allowed = training_invoices(INVOICES, ["L13"], reserved_texts(config))
     assert INVOICES[11] not in allowed
     assert "L13" not in {invoice.layout_id for invoice in allowed}
-    assert len(allowed) == 39 - 3 - 1
+    assert len(allowed) == len(INVOICES) - 3 - 1

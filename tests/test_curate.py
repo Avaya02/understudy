@@ -5,6 +5,7 @@ import pytest
 from understudy.config import load_config
 from understudy.curate import CurateError, curate
 from understudy.invoices.generator import generate_invoices
+from understudy.invoices.layouts import LAYOUTS
 from understudy.schemas import CheckedTrace, CheckResult, Trace
 
 CONFIG = load_config(Path(__file__).parent.parent / "understudy.toml")
@@ -45,7 +46,7 @@ def test_agent_traces_are_refused_with_a_clear_reason() -> None:
 
 
 def test_heldout_layouts_never_reach_training() -> None:
-    train, validation, summary = curate(make_checked(26), CONFIG, "qwen-9b")
+    train, validation, summary = curate(make_checked(2 * len(LAYOUTS)), CONFIG, "qwen-9b")
     layouts = {example.metadata["layout_id"] for example in train + validation}
     assert layouts.isdisjoint(CONFIG.pipeline.heldout_layouts)
     assert summary.heldout_dropped == 6
@@ -64,9 +65,9 @@ def test_duplicates_are_dropped() -> None:
 
 
 def test_examples_are_system_user_assistant_with_clean_json() -> None:
-    train, validation, summary = curate(make_checked(39), CONFIG, "qwen-9b")
-    assert summary.train + summary.validation == 30
-    assert len(validation) == round(27 * CONFIG.pipeline.validation_share)
+    train, validation, summary = curate(make_checked(3 * len(LAYOUTS)), CONFIG, "qwen-9b")
+    assert summary.train + summary.validation == 3 * (len(LAYOUTS) - 3)
+    assert len(validation) == round(3 * (len(LAYOUTS) - 3) * CONFIG.pipeline.validation_share)
     roles = [message.role for message in train[0].messages]
     assert roles == ["system", "user", "assistant"]
     assert train[0].messages[2].content.startswith('{"invoice_number"')

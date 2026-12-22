@@ -35,6 +35,14 @@ provider = "openai_compat"
 model_id = "understudy-student-v2"
 base_url = "http://localhost:11434/v1"
 
+# The third student: L14 and L15 teach it to ignore the IRN, and the checker now rejects
+# shortened item names, so it no longer learns them from the teacher.
+[models.student-v3]
+label = "Student, second retrain"
+provider = "openai_compat"
+model_id = "understudy-student-v3"
+base_url = "http://localhost:11434/v1"
+
 # The router itself, so a client such as the example agent can call it like any model.
 # Start it first with: understudy serve. Its replies say who answered and what it cost.
 [models.router]
@@ -74,7 +82,7 @@ learning_rate = 2e-4
 lora_rank = 16
 batch_size = 4
 gradient_accumulation = 2
-output_dir = "runs/student-v2"
+output_dir = "runs/student-v3"
 # q8_0 keeps the small LoRA change intact; q4 can round it away.
 gguf_quantization = "q8_0"
 # Modal L40S price (Dec 2026: $0.000553/second), for the cost line at the end of training.

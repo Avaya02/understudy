@@ -1,4 +1,4 @@
-"""Text layouts: 13 ways to print the same invoice. understudy.toml says which are held out."""
+"""Text layouts: 15 ways to print the same invoice. understudy.toml says which are held out."""
 
 import random
 from collections.abc import Callable
@@ -78,6 +78,11 @@ def buyer_gstin_text(party: Party, missing_text: str) -> str:
     return party.gstin if party.gstin else missing_text
 
 
+def random_irn(rng: random.Random) -> str:
+    """Return a made-up IRN: the 64-character code the tax portal gives every e-invoice."""
+    return "".join(rng.choice("0123456789abcdef") for _ in range(64))
+
+
 def layout_classic(draft: InvoiceDraft, rng: random.Random) -> str:
     """A classic tax invoice with a pipe table and rupee amounts."""
     answer = draft.answer
@@ -129,24 +134,24 @@ def layout_erp(draft: InvoiceDraft, rng: random.Random) -> str:
     """An uppercase ERP printout with fixed-width columns."""
     answer = draft.answer
     code = answer.place_of_supply
-    rule = "-" * 78
+    rule = "-" * 80
     lines = [draft.seller.name.upper(), draft.seller.address.upper()]
     lines += [f"GSTIN NO : {draft.seller.gstin}", rule]
     lines.append(f"INV NO : {answer.invoice_number:<20} INV DT : {answer.invoice_date:%d-%b-%Y}")
     lines += [f"PARTY  : {draft.buyer.name.upper()}", f"ADDR   : {draft.buyer.address.upper()}"]
     lines.append(f"PARTY GSTIN : {buyer_gstin_text(draft.buyer, 'NOT REGISTERED')}")
     lines += [f"PLACE OF SUPPLY : {code} - {state_name(code).upper()}", rule]
-    lines.append(f"{'ITEM':<30}{'HSN':<10}{'QTY':>6}{'RATE':>12}{'GST%':>6}{'VALUE':>14}")
+    lines.append(f"{'ITEM':<32}{'HSN':<10}{'QTY':>6}{'RATE':>12}{'GST%':>6}{'VALUE':>14}")
     for item in answer.line_items:
         lines.append(
-            f"{item.description.upper()[:29]:<30}{item.hsn_code:<10}"
+            f"{item.description.upper():<32}{item.hsn_code:<10}"
             f"{quantity_text(item.quantity):>6}{western(item.unit_price):>12}"
             f"{str(item.gst_rate):>6}{western(item.taxable_value):>14}"
         )
-    lines += [rule, f"{'TAXABLE AMT':<64}{western(answer.taxable_total):>14}"]
+    lines += [rule, f"{'TAXABLE AMT':<66}{western(answer.taxable_total):>14}"]
     for label, amount in [("CGST", answer.cgst), ("SGST", answer.sgst), ("IGST", answer.igst)]:
-        lines.append(f"{label:<64}{western(amount):>14}")
-    lines.append(f"{'NET AMOUNT':<64}{western(answer.grand_total):>14}")
+        lines.append(f"{label:<66}{western(amount):>14}")
+    lines.append(f"{'NET AMOUNT':<66}{western(answer.grand_total):>14}")
     return "\n".join(lines)
 
 
@@ -325,7 +330,7 @@ def layout_consignee_first(draft: InvoiceDraft, rng: random.Random) -> str:
 def layout_einvoice(draft: InvoiceDraft, rng: random.Random) -> str:
     """An e-invoice print with IRN, acknowledgement and bank-detail noise."""
     answer = draft.answer
-    irn = "".join(rng.choice("0123456789abcdef") for _ in range(64))
+    irn = random_irn(rng)
     lines = ["e-Invoice", f"IRN: {irn}"]
     lines += [f"Ack No.: {rng.randint(10**14, 10**15 - 1)}", ""]
     lines += [f"1. Supplier: {draft.seller.name}", f"   GSTIN {draft.seller.gstin}"]
@@ -395,6 +400,56 @@ def layout_delivery(draft: InvoiceDraft, rng: random.Random) -> str:
     return "\n".join(lines)
 
 
+def layout_irn_header(draft: InvoiceDraft, rng: random.Random) -> str:
+    """A printed tax invoice with the IRN on its own line above the invoice number."""
+    answer = draft.answer
+    code = answer.place_of_supply
+    lines = ["TAX INVOICE (ORIGINAL FOR RECIPIENT)", "Invoice Reference Number (IRN)"]
+    lines += [random_irn(rng), f"Acknowledgement {rng.randint(10**14, 10**15 - 1)}", ""]
+    lines += [f"Sold by {draft.seller.name}", draft.seller.address]
+    lines += [f"GSTIN {draft.seller.gstin}", ""]
+    lines += [f"Invoice Number : {answer.invoice_number}"]
+    lines += [f"Invoice Date   : {answer.invoice_date:%d-%b-%Y}"]
+    lines += [f"Supply State   : {code} {state_name(code)}", ""]
+    lines += [f"Sold to {draft.buyer.name}", draft.buyer.address]
+    lines += [f"GSTIN {buyer_gstin_text(draft.buyer, 'unregistered person')}", ""]
+    for number, item in enumerate(answer.line_items, start=1):
+        lines.append(f"{number}. {item.description}, HSN {item.hsn_code}")
+        lines.append(
+            f"   {quantity_text(item.quantity)} @ {indian(item.unit_price)}"
+            f" = {indian(item.taxable_value)}, GST {item.gst_rate}%"
+        )
+    lines += ["", f"Total before tax {indian(answer.taxable_total)}"]
+    lines += tax_lines(answer, indian, show_zero=False)
+    lines.append(f"Total after tax {indian(answer.grand_total)}")
+    return "\n".join(lines)
+
+
+def layout_marketplace(draft: InvoiceDraft, rng: random.Random) -> str:
+    """An online order's invoice: an order id at the top, the IRN and a tracking id at the end."""
+    answer = draft.answer
+    code = answer.place_of_supply
+    order_id = f"{rng.randint(100, 999)}-{rng.randint(10**6, 10**7 - 1)}-{rng.randint(1000, 9999)}"
+    lines = [f"Order ID {order_id}", f"Tax invoice no. {answer.invoice_number}"]
+    lines += [f"Invoiced {answer.invoice_date:%B %d, %Y}", ""]
+    lines += [f"Seller: {draft.seller.name}, {draft.seller.address}"]
+    lines += [f"Seller GSTIN: {draft.seller.gstin}"]
+    lines += [f"Customer: {draft.buyer.name}, {draft.buyer.address}"]
+    lines += [f"Customer GSTIN: {buyer_gstin_text(draft.buyer, 'URP')}"]
+    lines += [f"Place of supply: {state_name(code)} (state code {code})", ""]
+    lines.append("Item | HSN/SAC | Net price | Units | Taxable | GST")
+    for item in answer.line_items:
+        lines.append(
+            f"{item.description} | {item.hsn_code} | {western(item.unit_price)}"
+            f" | {quantity_text(item.quantity)} | {western(item.taxable_value)} | {item.gst_rate}%"
+        )
+    lines += ["", f"Taxable amount: {western(answer.taxable_total)}"]
+    lines += tax_lines(answer, western, show_zero=True)
+    lines += [f"Amount paid: {western(answer.grand_total)}", ""]
+    lines += [f"Tracking ID SHP{rng.randint(10**9, 10**10 - 1)}", f"IRN {random_irn(rng)}"]
+    return "\n".join(lines)
+
+
 LAYOUTS: dict[str, Callable[[InvoiceDraft, random.Random], str]] = {
     "L01": layout_classic,
     "L02": layout_key_value,
@@ -409,4 +464,6 @@ LAYOUTS: dict[str, Callable[[InvoiceDraft, random.Random], str]] = {
     "L11": layout_einvoice,
     "L12": layout_compact,
     "L13": layout_delivery,
+    "L14": layout_irn_header,
+    "L15": layout_marketplace,
 }
