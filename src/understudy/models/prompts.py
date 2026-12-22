@@ -19,6 +19,7 @@ Rules:
 
 JSON Schema:
 {schema}"""
+USER_PROMPT_PREFIX = "Extract the fields from this invoice:\n\n"
 
 
 def build_system_prompt() -> str:
@@ -29,7 +30,12 @@ def build_system_prompt() -> str:
 
 def build_user_prompt(invoice_text: str) -> str:
     """Return the message that carries one invoice's text."""
-    return f"Extract the fields from this invoice:\n\n{invoice_text}"
+    return USER_PROMPT_PREFIX + invoice_text
+
+
+def invoice_text_from_prompt(user_prompt: str) -> str:
+    """Undo build_user_prompt. A prompt written some other way comes back whole."""
+    return user_prompt.removeprefix(USER_PROMPT_PREFIX)
 
 
 def parse_extraction(reply_text: str) -> Extraction:

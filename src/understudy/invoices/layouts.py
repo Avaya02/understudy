@@ -1,4 +1,4 @@
-"""Text layouts: 12 ways to print the same invoice. L10 to L12 are held out of training."""
+"""Text layouts: 13 ways to print the same invoice. understudy.toml says which are held out."""
 
 import random
 from collections.abc import Callable
@@ -300,7 +300,7 @@ def layout_tax_breakup(draft: InvoiceDraft, rng: random.Random) -> str:
 
 
 def layout_consignee_first(draft: InvoiceDraft, rng: random.Random) -> str:
-    """Held out. Buyer first, month-name dates and INR amounts."""
+    """Buyer first, month-name dates and INR amounts."""
     answer = draft.answer
     code = answer.place_of_supply
     lines = ["Consignee (Ship to / Bill to)", draft.buyer.name, draft.buyer.address]
@@ -323,7 +323,7 @@ def layout_consignee_first(draft: InvoiceDraft, rng: random.Random) -> str:
 
 
 def layout_einvoice(draft: InvoiceDraft, rng: random.Random) -> str:
-    """Held out. An e-invoice print with IRN, acknowledgement and bank-detail noise."""
+    """An e-invoice print with IRN, acknowledgement and bank-detail noise."""
     answer = draft.answer
     irn = "".join(rng.choice("0123456789abcdef") for _ in range(64))
     lines = ["e-Invoice", f"IRN: {irn}"]
@@ -350,7 +350,7 @@ def layout_einvoice(draft: InvoiceDraft, rng: random.Random) -> str:
 
 
 def layout_compact(draft: InvoiceDraft, rng: random.Random) -> str:
-    """Held out. One line per item with x and @, and a round-off line."""
+    """One line per item with x and @, and a round-off line."""
     answer = draft.answer
     seller = draft.seller
     buyer_gstin = f" [{draft.buyer.gstin}]" if draft.buyer.gstin else ""
@@ -370,6 +370,31 @@ def layout_compact(draft: InvoiceDraft, rng: random.Random) -> str:
     return "\n".join(lines)
 
 
+def layout_delivery(draft: InvoiceDraft, rng: random.Random) -> str:
+    """A delivery bill: the bill number sits beside three other ids, and amounts end in /-."""
+    answer = draft.answer
+    code = answer.place_of_supply
+    vehicle = f"MH{rng.randint(10, 50)}AB{rng.randint(1000, 9999)}"
+    lines = ["DELIVERY CUM INVOICE", f"From: {draft.seller.name}, {draft.seller.address}"]
+    lines += [f"GST Regn: {draft.seller.gstin}"]
+    lines += [f"PO Ref #{rng.randint(1000, 9999)} | E-way Bill {rng.randint(10**11, 10**12 - 1)}"]
+    lines += [f"Bill #{answer.invoice_number} dated {answer.invoice_date:%d %b %Y}"]
+    lines += [f"Vehicle {vehicle}", ""]
+    lines += [f"Deliver to: {draft.buyer.name}, {draft.buyer.address}"]
+    lines += [f"GST Regn: {buyer_gstin_text(draft.buyer, 'not registered')}"]
+    lines += [f"State of supply: {state_name(code)} ({code})", ""]
+    for item in answer.line_items:
+        lines.append(
+            f"* {item.description} / {item.hsn_code} / {quantity_text(item.quantity)} units"
+            f" / Rs {indian(item.unit_price)} each / GST {item.gst_rate}%"
+            f" / Rs {indian(item.taxable_value)}/-"
+        )
+    lines += ["", f"Sub total Rs {indian(answer.taxable_total)}/-"]
+    lines += [f"{line}/-" for line in tax_lines(answer, indian, show_zero=False)]
+    lines.append(f"Net payable Rs {indian(answer.grand_total)}/-")
+    return "\n".join(lines)
+
+
 LAYOUTS: dict[str, Callable[[InvoiceDraft, random.Random], str]] = {
     "L01": layout_classic,
     "L02": layout_key_value,
@@ -383,4 +408,5 @@ LAYOUTS: dict[str, Callable[[InvoiceDraft, random.Random], str]] = {
     "L10": layout_consignee_first,
     "L11": layout_einvoice,
     "L12": layout_compact,
+    "L13": layout_delivery,
 }

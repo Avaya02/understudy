@@ -3,7 +3,12 @@ from decimal import Decimal
 import pytest
 
 from understudy.models.base import ModelError
-from understudy.models.prompts import build_system_prompt, build_user_prompt, parse_extraction
+from understudy.models.prompts import (
+    build_system_prompt,
+    build_user_prompt,
+    invoice_text_from_prompt,
+    parse_extraction,
+)
 from understudy.schemas import Extraction, LineItem
 
 VALID_REPLY = """{
@@ -70,3 +75,11 @@ def test_missing_field_raises() -> None:
     reply = VALID_REPLY.replace('"grand_total": 1180.00', '"total": 1180.00')
     with pytest.raises(ModelError, match="does not match"):
         parse_extraction(reply)
+
+
+def test_invoice_text_from_prompt_undoes_build_user_prompt() -> None:
+    assert invoice_text_from_prompt(build_user_prompt("TAX INVOICE\nNo: A-1")) == "TAX INVOICE\nNo: A-1"
+
+
+def test_prompt_written_another_way_comes_back_whole() -> None:
+    assert invoice_text_from_prompt("Read this: A-1") == "Read this: A-1"

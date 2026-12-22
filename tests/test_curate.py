@@ -38,16 +38,22 @@ def test_only_the_configured_teacher_is_allowed() -> None:
         curate(make_checked(4), CONFIG, "qwen-2b")
 
 
+def test_agent_traces_are_refused_with_a_clear_reason() -> None:
+    # The agent's traces hold router answers (student or Gemini), never the teacher's.
+    with pytest.raises(CurateError, match="Only the configured teacher"):
+        curate(make_checked(4, model="gemini"), CONFIG, "agent")
+
+
 def test_heldout_layouts_never_reach_training() -> None:
-    train, validation, summary = curate(make_checked(24), CONFIG, "qwen-9b")
+    train, validation, summary = curate(make_checked(26), CONFIG, "qwen-9b")
     layouts = {example.metadata["layout_id"] for example in train + validation}
     assert layouts.isdisjoint(CONFIG.pipeline.heldout_layouts)
     assert summary.heldout_dropped == 6
 
 
 def test_failed_traces_are_dropped() -> None:
-    _, _, summary = curate(make_checked(12, passed=False), CONFIG, "qwen-9b")
-    assert summary.failed_checks == 9
+    _, _, summary = curate(make_checked(13, passed=False), CONFIG, "qwen-9b")
+    assert summary.failed_checks == 10
     assert summary.train + summary.validation == 0
 
 
@@ -58,9 +64,18 @@ def test_duplicates_are_dropped() -> None:
 
 
 def test_examples_are_system_user_assistant_with_clean_json() -> None:
-    train, validation, summary = curate(make_checked(36), CONFIG, "qwen-9b")
-    assert summary.train + summary.validation == 27
+    train, validation, summary = curate(make_checked(39), CONFIG, "qwen-9b")
+    assert summary.train + summary.validation == 30
     assert len(validation) == round(27 * CONFIG.pipeline.validation_share)
     roles = [message.role for message in train[0].messages]
     assert roles == ["system", "user", "assistant"]
     assert train[0].messages[2].content.startswith('{"invoice_number"')
+
+
+def test_eval_set_invoices_never_reach_training() -> None:
+    checked_traces = make_checked(3)
+    reserved = {checked_traces[0].trace.input}
+    train, validation, summary = curate(checked_traces, CONFIG, "qwen-9b", reserved)
+    trained_ids = {example.metadata["invoice_id"] for example in train + validation}
+    assert summary.reserved == 1
+    assert checked_traces[0].trace.metadata["invoice_id"] not in trained_ids

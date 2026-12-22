@@ -1,9 +1,12 @@
 """Score extractions against the answer key, field by field. Never used by the checker."""
 
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+
 from understudy.checker import check_reply
 from understudy.models.base import ModelError
 from understudy.models.prompts import parse_extraction
-from understudy.schemas import Extraction, Invoice, LineItem, ModelScore, Trace
+from understudy.schemas import CheckedTrace, Extraction, Invoice, LineItem, ModelScore, Trace
 
 FIELDS = list(Extraction.model_fields)
 
@@ -51,6 +54,7 @@ def score_model(
     fully_correct = 0
     checker_passes = 0
     passed_and_correct = 0
+    right_by_layout: dict[str, list[bool]] = {}
     for trace in traces:
         invoice = invoices_by_id[trace.metadata["invoice_id"]]
         scores = score_fields(parse_or_none(trace.output), invoice.answer)
@@ -59,6 +63,7 @@ def score_model(
         is_fully_correct = all(scores.values())
         is_passed = all(result.passed for result in check_reply(trace.output, invoice.text))
         fully_correct += is_fully_correct
+        right_by_layout.setdefault(invoice.layout_id, []).append(is_fully_correct)
         checker_passes += is_passed
         passed_and_correct += is_passed and is_fully_correct
     count = len(traces)
@@ -73,4 +78,54 @@ def score_model(
         fully_correct_rate=fully_correct / count,
         checker_pass_rate=checker_passes / count,
         checker_precision=passed_and_correct / checker_passes if checker_passes else 0.0,
+        layout_accuracy=share_right(right_by_layout),
     )
+
+
+def share_right(results: dict[str, list[bool]]) -> dict[str, float]:
+    """Turn each layout's right and wrong answers into the share that were right."""
+    shares = {}
+    for layout_id in sorted(results):
+        shares[layout_id] = sum(results[layout_id]) / len(results[layout_id])
+    return shares
+
+
+def zero_per_field() -> dict[str, int]:
+    """A count of zero for every field."""
+    return dict.fromkeys(FIELDS, 0)
+
+
+@dataclass
+class CheckTally:
+    """Check's counts. Grading needs an answer key, so traces without one only count as checked."""
+
+    checker_passes: dict[str, int] = dataclass_field(default_factory=zero_per_field)
+    correct: dict[str, int] = dataclass_field(default_factory=zero_per_field)
+    graded: int = 0
+    graded_passes: int = 0
+    graded_passes_fully_correct: int = 0
+
+
+def check_traces(
+    traces: list[Trace], invoices_by_id: dict[str, Invoice]
+) -> tuple[list[CheckedTrace], CheckTally]:
+    """Run the checker on every trace, then grade the checker where an answer key exists."""
+    checked_traces = []
+    tally = CheckTally()
+    for trace in traces:
+        checks = check_reply(trace.output, trace.input)
+        passed = all(result.passed for result in checks)
+        checked_traces.append(CheckedTrace(trace=trace, checks=checks, passed=passed))
+        for result in checks:
+            tally.checker_passes[result.field] += result.passed
+        invoice = invoices_by_id.get(trace.metadata.get("invoice_id", ""))
+        if invoice is None:
+            continue
+        # The answer key is used only to grade the checker, never to decide a pass.
+        scores = score_fields(parse_or_none(trace.output), invoice.answer)
+        for field_name, is_correct in scores.items():
+            tally.correct[field_name] += is_correct
+        tally.graded += 1
+        tally.graded_passes += passed
+        tally.graded_passes_fully_correct += passed and all(scores.values())
+    return checked_traces, tally

@@ -95,3 +95,25 @@ def test_go_live_verdict_needs_every_line_to_pass() -> None:
     verdict = go_live_verdict(not_ready, bar)
     assert verdict.passed is False
     assert [check.passed for check in verdict.checks] == [False, True]
+
+
+def test_go_live_also_needs_every_frozen_exam() -> None:
+    bar = GoLiveSettings(min_checker_pass_rate=0.75, min_checker_precision=0.95)
+    ready = make_score("student", 0.9).model_copy(
+        update={"checker_pass_rate": 0.9, "checker_precision": 0.97}
+    )
+    weak = ready.model_copy(update={"checker_pass_rate": 0.62})
+    assert go_live_verdict(ready, bar, {"frozen/exam-v1": ready}).passed is True
+    assert go_live_verdict(ready, bar, {"frozen/exam-v1": weak}).passed is False
+    not_taken = go_live_verdict(ready, bar, {"frozen/exam-v1": None})
+    assert not_taken.passed is False
+    assert "not scored" in not_taken.checks[-1].name
+
+
+def test_a_frozen_exam_also_needs_checker_precision() -> None:
+    bar = GoLiveSettings(min_checker_pass_rate=0.75, min_checker_precision=0.95)
+    ready = make_score("student", 0.9).model_copy(
+        update={"checker_pass_rate": 0.9, "checker_precision": 0.97}
+    )
+    imprecise = ready.model_copy(update={"checker_precision": 0.9})
+    assert go_live_verdict(ready, bar, {"frozen/exam-v1": imprecise}).passed is False

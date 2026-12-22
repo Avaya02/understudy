@@ -2,6 +2,9 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from understudy.agent.graph import (
     AgentState,
@@ -10,6 +13,7 @@ from understudy.agent.graph import (
     build_graph,
     run_agent,
 )
+from understudy.agent.tracing import TracedClient
 from understudy.invoices.generator import generate_invoices
 from understudy.models.base import ModelError, ModelResponse
 from understudy.models.prompts import build_user_prompt
@@ -104,3 +108,22 @@ def test_model_that_cannot_be_reached_stops_the_run() -> None:
     graph = build_graph(make_agent(FakeClient(fail=True)))
     with pytest.raises(ModelError, match="down"):
         run_agent(graph, INVOICE.text)
+
+
+def test_each_invoice_is_one_span_tree_with_the_model_call_inside_extract() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    tracer = provider.get_tracer("test")
+    client = TracedClient(FakeClient(), tracer, "fake-model", "openai")
+    agent = PayablesAgent(client, approval_limit=HIGH_LIMIT, today=TODAY, tracer=tracer)
+    run_agent(build_graph(agent), INVOICE.text, INVOICE.id, tracer)
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    root = spans["invoke_agent payables-agent"]
+    assert set(spans) == {root.name, "extract", "chat fake-model", "validate", "approve"}
+    assert root.parent is None
+    assert root.attributes["understudy.invoice_id"] == INVOICE.id
+    assert root.attributes["understudy.decision"] == "approved"
+    assert spans["extract"].parent.span_id == root.context.span_id
+    assert spans["chat fake-model"].parent.span_id == spans["extract"].context.span_id
+    assert spans["validate"].attributes["understudy.problems"] == ()

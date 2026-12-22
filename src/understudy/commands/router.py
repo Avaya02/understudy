@@ -1,17 +1,18 @@
-"""CLI commands for serving, replaying and exporting the demo. cli.py registers them."""
+"""Commands that serve traffic: serve, replay and demo-export."""
 
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-import typer
 import uvicorn
-from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
+from understudy.commands.shared import confirm_cost, console, load_invoices, stop
 from understudy.config import ConfigError, load_config
+from understudy.eval_sets import exam_invoices
 from understudy.invoices.generator import generate_invoices
+from understudy.models.base import estimate_cost
 from understudy.models.factory import build_async_client
 from understudy.report import load_latest_report
 from understudy.router.app import create_app
@@ -19,11 +20,8 @@ from understudy.router.demo import SAMPLES_FILE, build_samples, write_snapshot
 from understudy.router.modes import Router
 from understudy.router.replay import ReplayError, replay, save_stats, summarize
 from understudy.router.schemas import Mode, RouterStats
-from understudy.schemas import Invoice
-from understudy.traces import read_jsonl, write_jsonl
+from understudy.traces import write_jsonl
 
-console = Console()
-CONFIRM_ABOVE_USD = 1.0
 # A big-model call on one invoice, measured from the Gemini price and ~1,500 in / 600 out tokens.
 INPUT_TOKENS_PER_REQUEST = 1500
 OUTPUT_TOKENS_PER_REQUEST = 600
@@ -53,8 +51,7 @@ def serve(
     """Start the router and the demo API. --demo-only never calls the big model."""
     config = load_config()
     if mode == Mode.FULL and not demo_only and not full_mode_allowed(force):
-        console.print("[red]Refusing full mode.[/red] Use shadow or canary, or pass --force.")
-        raise typer.Exit(1)
+        stop("Refusing full mode.", "Use shadow or canary, or pass --force.")
     try:
         student = build_async_client(config.router.student, config)
         router = None
@@ -62,8 +59,7 @@ def serve(
             big = build_async_client(config.router.big_model, config)
             router = Router(student, big, mode, config.router.canary_share)
     except ConfigError as error:
-        console.print(f"[red]{error}[/red]")
-        raise typer.Exit(1) from error
+        stop(str(error))
     label = "demo only, no big model" if demo_only else f"mode {mode.value}"
     console.print(f"Serving on http://{host}:{port} ({label}). Student: {config.router.student}.")
     # proxy_headers: behind a reverse proxy, rate limits see the visitor's IP, not the proxy's.
@@ -79,11 +75,7 @@ def serve(
 def estimate_replay_cost(requests: int, big_model: str) -> float:
     """The most a replay can spend: every request calling the big model once."""
     settings = load_config().get_model(big_model)
-    per_request = (
-        INPUT_TOKENS_PER_REQUEST * settings.input_usd_per_million
-        + OUTPUT_TOKENS_PER_REQUEST * settings.output_usd_per_million
-    ) / 1_000_000
-    return per_request * requests
+    return requests * estimate_cost(settings, INPUT_TOKENS_PER_REQUEST, OUTPUT_TOKENS_PER_REQUEST)
 
 
 def replay_command(
@@ -94,9 +86,7 @@ def replay_command(
 ) -> None:
     """Send fresh synthetic invoices through a running router and save what it did."""
     config = load_config()
-    estimate = estimate_replay_cost(requests, config.router.big_model)
-    if estimate > CONFIRM_ABOVE_USD and not yes:
-        typer.confirm(f"This replay may cost up to ${estimate:.2f}. Continue?", abort=True)
+    confirm_cost(estimate_replay_cost(requests, config.router.big_model), yes)
     invoices = generate_invoices(requests, seed=REPLAY_SEED)
     run_id = "replay-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     started = time.perf_counter()
@@ -106,8 +96,7 @@ def replay_command(
     try:
         stats = summarize(run_id, outcomes, errors)
     except ReplayError as error:
-        console.print(f"[red]{error}[/red]")
-        raise typer.Exit(1) from error
+        stop(str(error))
     path = save_stats(stats, config.pipeline.runs_dir / "router" / "replays")
     console.print(stats_table(stats))
     console.print(
@@ -140,13 +129,15 @@ def stats_table(stats: RouterStats) -> Table:
 def demo_export(snapshot_dir: Path = Path("demo-data")) -> None:
     """Save the demo's samples, and a snapshot of what the demo serves for deploying."""
     config = load_config()
-    invoices = read_jsonl(config.pipeline.data_dir / "invoices.jsonl", Invoice)
-    heldout = set(config.pipeline.heldout_layouts)
-    sample_invoices = [invoice for invoice in invoices if invoice.layout_id in heldout]
-    sample_invoices = sample_invoices[: config.demo.sample_count]
+    exam = exam_invoices(
+        load_invoices(config), config.pipeline.heldout_layouts, config.pipeline.eval_count
+    )
+    # Sorted by position in the layout, so the samples show every held-out layout.
+    per_layout = config.pipeline.eval_count // len(config.pipeline.heldout_layouts)
+    order = sorted(range(len(exam)), key=lambda index: index % per_layout)
+    sample_invoices = [exam[index] for index in order[: config.demo.sample_count]]
     if not sample_invoices:
-        console.print("[red]No held-out invoices.[/red] Run: understudy generate")
-        raise typer.Exit(1)
+        stop("No held-out invoices.", "Run: understudy generate")
     models = {name: config.get_model(name).label for name in config.demo.compare_models}
     samples = build_samples(sample_invoices, config.pipeline.data_dir / "traces", models)
     path = config.pipeline.runs_dir / "demo" / SAMPLES_FILE

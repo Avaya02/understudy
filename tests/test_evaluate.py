@@ -1,7 +1,8 @@
 from decimal import Decimal
 
-from understudy.evaluate import FIELDS, parse_or_none, score_fields
+from understudy.evaluate import FIELDS, check_traces, parse_or_none, score_fields
 from understudy.invoices.generator import generate_invoices
+from understudy.schemas import Trace
 
 ANSWER = generate_invoices(1, seed=2)[0].answer
 
@@ -38,3 +39,36 @@ def test_description_case_does_not_matter() -> None:
 def test_parse_or_none() -> None:
     assert parse_or_none(ANSWER.model_dump_json()) == ANSWER
     assert parse_or_none("not json") is None
+
+
+def make_trace(invoice_id: str, output: str, text: str) -> Trace:
+    metadata = {"invoice_id": invoice_id} if invoice_id else {}
+    return Trace(
+        model="gemini",
+        input=text,
+        output=output,
+        latency_ms=1,
+        input_tokens=1,
+        output_tokens=1,
+        cost_usd=0.0,
+        metadata=metadata,
+    )
+
+
+def test_check_traces_grades_the_checker_when_an_answer_key_exists() -> None:
+    invoice = generate_invoices(1, seed=2)[0]
+    trace = make_trace(invoice.id, invoice.answer.model_dump_json(), invoice.text)
+    checked, tally = check_traces([trace], {invoice.id: invoice})
+    assert checked[0].passed
+    assert tally.graded == 1
+    assert tally.graded_passes_fully_correct == 1
+    assert tally.correct["grand_total"] == 1
+
+
+def test_check_traces_needs_no_answer_key() -> None:
+    invoice = generate_invoices(1, seed=2)[0]
+    trace = make_trace("", invoice.answer.model_dump_json(), invoice.text)
+    checked, tally = check_traces([trace], {})
+    assert checked[0].passed
+    assert tally.checker_passes["grand_total"] == 1
+    assert tally.graded == 0

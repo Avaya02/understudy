@@ -145,10 +145,10 @@ def make_draft(rng: random.Random) -> InvoiceDraft:
     return InvoiceDraft(seller=seller, buyer=buyer, answer=answer)
 
 
-def generate_invoices(count: int, seed: int = 0) -> list[Invoice]:
-    """Return count invoices, spread evenly over every layout. Same seed, same invoices."""
+def generate_invoices(count: int, seed: int = 0, layout: str = "") -> list[Invoice]:
+    """Return count invoices of one layout, or spread evenly over all. Same seed, same invoices."""
     rng = random.Random(seed)
-    layout_ids = sorted(LAYOUTS)
+    layout_ids = [layout] if layout else sorted(LAYOUTS)
     invoices = []
     for index in range(count):
         layout_id = layout_ids[index % len(layout_ids)]

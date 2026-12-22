@@ -106,6 +106,18 @@ class AgentSettings(BaseModel):
     approval_limit: Decimal = Field(default=Decimal("500000"), gt=0)
 
 
+class MiningSettings(BaseModel):
+    """Failure mining: the embedding model, the model that names clusters, and the cluster cap."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_url: str = "http://localhost:11434/v1"
+    # A model name from [models]. Empty means the teacher.
+    namer: str = ""
+    max_clusters: int = Field(default=8, ge=2)
+
+
 class Config(BaseModel):
     """Everything in understudy.toml."""
 
@@ -118,6 +130,7 @@ class Config(BaseModel):
     router: RouterSettings = Field(default_factory=RouterSettings)
     demo: DemoSettings = Field(default_factory=DemoSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
+    mining: MiningSettings = Field(default_factory=MiningSettings)
 
     def get_model(self, name: str) -> ModelSettings:
         """Return the model with this short name, or raise a clear error."""

@@ -80,3 +80,10 @@ def test_missing_secret_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv(SECRET_NAME, raising=False)
     with pytest.raises(ConfigError, match=f"{SECRET_NAME} is not set"):
         get_secret(SECRET_NAME, tmp_path / "missing.env")
+
+
+def test_mining_embeds_locally_and_names_with_the_teacher() -> None:
+    config = load_config(REPO_CONFIG_PATH)
+    assert config.mining.embedding_url.startswith("http://localhost:11434")
+    assert config.mining.namer == ""
+    assert config.mining.max_clusters >= 2

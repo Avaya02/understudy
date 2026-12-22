@@ -27,8 +27,8 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 
 - Before creating a file, say in 2 or 3 lines what it does and why it exists.
 - After writing it, name the 1 or 2 Python ideas it uses, in plain words.
-- Build one module and its tests at a time, never several modules in one go.
-- Work only on the current milestone. Stop at its done-when check and let Avaya run it himself.
+- At the start of a step, ask for every approval it needs in one message: dependencies, spend over $1, anything outside the milestone. Then build the whole step without check-ins, and stop for anything the approvals did not cover.
+- Work only on the current milestone. List other work worth doing at the end and leave it alone. Stop at the step's done-when check and let Avaya run it.
 - Ask before adding a dependency, a new top-level folder, or anything outside the milestone.
 - Propose a commit message after each step. Avaya commits.
 
@@ -71,8 +71,16 @@ understudy/
 ├── Dockerfile
 ├── .github/workflows/ci.yml
 ├── src/understudy/
-│   ├── cli.py                # Typer commands, one per stage
+│   ├── cli.py                # the list of commands, nothing else
+│   ├── commands/             # what each command does and prints
+│   │   ├── shared.py         # console, clean stops, cost estimates, running a model
+│   │   ├── data.py           # generate, teach, check, curate, train
+│   │   ├── scoring.py        # eval, report, gate, freeze-exam
+│   │   ├── router.py         # serve, replay, demo-export
+│   │   ├── agent.py          # agent, ingest
+│   │   └── mining.py         # mine
 │   ├── config.py             # loads understudy.toml and .env
+│   ├── paths.py              # where every generated file lives
 │   ├── schemas.py            # Invoice, Extraction, Trace, CheckResult, Report
 │   ├── invoices/
 │   │   ├── gstin.py          # GSTIN check character and state codes
@@ -85,6 +93,7 @@ understudy/
 │   │   ├── factory.py        # builds the right client for a model name
 │   │   ├── openai_compat.py  # vLLM, Ollama, the served student and the router
 │   │   ├── gemini.py         # the big model, with cost tracking
+│   │   ├── embeddings.py     # text to vectors, for failure mining
 │   │   └── prompts.py        # the extraction prompt
 │   ├── runner.py             # run a model over invoices, cached by input hash
 │   ├── regex_baseline.py     # the rules-only baseline
@@ -92,17 +101,17 @@ understudy/
 │   ├── train/
 │   │   └── lora.py           # LoRA training and GGUF export, GPU only
 │   ├── evaluate.py           # run a model on held-out data, score fields
+│   ├── eval_sets.py          # the exam, mined sets and frozen exams; keeps them out of training
+│   ├── gate.py               # may a new student replace the current one?
 │   ├── report.py             # report card JSON and Rich tables
 │   ├── router/
 │   │   ├── app.py            # FastAPI: /v1/chat/completions and the demo API
 │   │   ├── modes.py          # off, shadow, canary, full
 │   │   ├── replay.py         # replay requests, log agreement and fallback
 │   │   ├── demo.py           # demo samples, snapshot and rate limit
-│   │   ├── schemas.py        # router and demo API shapes
-│   │   └── commands.py       # serve, replay and demo-export
+│   │   └── schemas.py        # router and demo API shapes
 │   ├── agent/                # v2
 │   │   ├── graph.py          # the LangGraph accounts-payable agent
-│   │   ├── commands.py       # the agent command
 │   │   └── tracing.py        # OpenTelemetry setup and span export (v2 step 2)
 │   ├── ingest.py             # OpenTelemetry spans to Trace rows (v2 step 2)
 │   └── mining.py             # failure clusters to eval sets (v2 step 3)
@@ -139,7 +148,11 @@ The trace format is the kit's public input: people bring their own logs in it. K
 | `understudy replay --requests 1000` | Replays requests through the router |
 | `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router by default |
 | `understudy ingest` | v2 step 2: turns the agent's OpenTelemetry spans into traces |
+| `understudy eval --model agent` | Scores the answers the agent was served; `--source agent` scores any model on the agent's invoices |
 | `understudy mine` | v2 step 3: finds and names failure clusters, writes eval sets |
+| `understudy eval --model <name> --set all` | Scores a model on every eval set: mined and frozen |
+| `understudy freeze-exam <name>` | Saves today's exam as an eval set; run it before changing `heldout_layouts` |
+| `understudy gate --candidate <name>` | Decides whether a new student may replace the current one |
 
 Every command ends with a short Rich summary: what it read, what it wrote, counts, time and cost.
 
@@ -157,6 +170,8 @@ Professional, but readable by someone in their first month of Python.
 - Raise errors with a clear message. No bare `except`. No `print` in library code; only the CLI prints, with Rich.
 - Tests mirror modules. The GSTIN check and the checker are the core: test every rule, passing and failing.
 - A step is done only when `uv run ruff format`, `uv run ruff check` and `uv run pytest` all pass.
+- While working, run the tests for what you changed. Run ruff format, ruff check and the full pytest once at the end of a step.
+- Keep live model runs small (two dozen invoices or fewer), say what each cost, and don't re-run passing checks or benchmarks unless asked.
 
 ## Cost rules
 
@@ -170,6 +185,8 @@ Professional, but readable by someone in their first month of Python.
 - Every invoice is synthetic. Say so in the README and on the demo page.
 - No EvidentlyAEO code, data, prompts or schema anywhere in this repo.
 - The report card is the only source of numbers for the README, posts and resume. Report losses as plainly as wins.
+- An invoice in any eval set is never trained on. `eval_sets.py` enforces it for `teach` and `curate`.
+- When the exam changes, freeze the old one first. The go-live bar applies to today's exam and every frozen one.
 - Write the go-live bar into `understudy.toml` before the first training run.
 - Credit Agnost AI (YC S26) in the README as the inspiration.
 
@@ -197,7 +214,9 @@ v1 status (2026-12-20): weeks 0 to 5 are built, except the replay and the deploy
 | 4. Close the loop | Fresh teacher answers for the biggest clusters, retraining, and an eval gate: a new student must beat the last one on every cluster set and on the held-out layouts | The student clears the go-live bar, or the report card says plainly why not |
 | 5. Ship | The 1,000-request replay, the API deployed, the student on Hugging Face with a model card, a demo GIF, README v2 | Demo live, model public, CI green |
 
-LangGraph and OpenTelemetry were approved on 2026-12-20. Ask before adding the embedding and clustering libraries for step 3.
+v2 status (2026-12-22): steps 1 to 3 are built. Mining found that the student's rejections cluster on layouts L12 (it keeps the `#` before the invoice number) and L11 (it copies the IRN). Step 4 is built but not yet run: L12 moved into training, L13 joined the exam, and the original exam is frozen as `exam-v1`. The GPU retrain is next.
+
+LangGraph and OpenTelemetry were approved on 2026-12-20. scikit-learn and Ollama's qwen3-embedding:0.6b were approved for step 3 on 2026-12-21.
 
 ## Demo page
 

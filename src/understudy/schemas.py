@@ -106,6 +106,8 @@ class ModelScore(StrictModel):
     checker_pass_rate: float = Field(default=0.0, ge=0, le=1)
     # Of the answers the checker accepted, the share that were fully right.
     checker_precision: float = Field(default=0.0, ge=0, le=1)
+    # The fully right share per layout. Its keys also say which layouts this score covers.
+    layout_accuracy: dict[str, float] = Field(default_factory=dict)
 
 
 class GoLiveCheck(StrictModel):
@@ -122,6 +124,26 @@ class GoLiveVerdict(StrictModel):
 
     model: str
     checks: list[GoLiveCheck]
+    passed: bool
+
+
+class GateLine(StrictModel):
+    """One set in the eval gate: the share fully right for the current student and the new one."""
+
+    set_name: str
+    invoices: int = Field(ge=0)
+    current: float = Field(ge=0, le=1)
+    candidate: float = Field(ge=0, le=1)
+    passed: bool
+
+
+class GateVerdict(StrictModel):
+    """Whether a new student may replace the current one, set by set."""
+
+    current: str
+    candidate: str
+    lines: list[GateLine]
+    go_live: GoLiveVerdict
     passed: bool
 
 
@@ -147,3 +169,33 @@ class ChatExample(StrictModel):
 
     messages: list[ChatMessage]
     metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class ClusterName(StrictModel):
+    """The namer model's reply: a short name for a group of failures and one sentence on it."""
+
+    name: str = Field(min_length=1, max_length=80)
+    description: str
+
+
+class FailureCluster(StrictModel):
+    """One group of similar rejected answers, and the eval set made from it."""
+
+    slug: str  # the eval set's file name in data/evals/<model>/, without .jsonl
+    name: str
+    description: str
+    answers: int = Field(ge=1)
+    failed_fields: dict[str, int]
+    # Counted after clustering to show what each group is; never used to form the groups.
+    layouts: dict[str, int]
+    invoice_ids: list[str]
+
+
+class MiningReport(StrictModel):
+    """What one mine run found, saved as data/evals/<model>/clusters.json."""
+
+    created_at: datetime = Field(default_factory=utc_now)
+    model: str
+    checked: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+    clusters: list[FailureCluster]

@@ -1,7 +1,9 @@
-"""Run the whole GPU session on Modal: label, check, curate, train, export, evaluate.
+"""Run a GPU session on Modal: the first training run, or a retrain after mining.
 
 One-time login:  uvx modal setup
-Start the run:   uvx modal run --detach scripts/modal_run.py
+First run:       uvx modal run --detach scripts/modal_run.py
+Retrain:         uvx modal volume put --force understudy-results data data
+                 uvx modal run --detach scripts/modal_run.py --script pod_retrain.sh
 Get the results: uvx modal volume get understudy-results latest .
 """
 
@@ -71,8 +73,8 @@ mkdir -p data runs
 rm -rf {RESULTS_DIR}/data {RESULTS_DIR}/latest
 mkdir -p {RESULTS_DIR}/latest
 cp -r data {RESULTS_DIR}/data
-tar -czf {RESULTS_DIR}/latest/results.tar.gz --exclude='runs/student/checkpoints' \
-  --exclude='runs/student/gguf*' --exclude='*.gguf' data runs
+tar -czf {RESULTS_DIR}/latest/results.tar.gz --exclude='runs/*/checkpoints' \
+  --exclude='runs/*/gguf*' --exclude='*.gguf' data runs
 if [ -f run.log ]; then cp run.log {RESULTS_DIR}/latest/; fi
 GGUF="$(find runs -iname '*q8_0*.gguf' ! -iname '*mmproj*' -print -quit)"
 if [ -n "$GGUF" ]; then cp "$GGUF" {RESULTS_DIR}/latest/student-q8_0.gguf; fi
@@ -94,20 +96,20 @@ def start_ollama() -> None:
 
 # The timeout is the auto-stop: Modal ends the container after 5 hours whatever happens.
 @app.function(gpu="L40S", timeout=5 * HOURS, volumes={RESULTS_DIR: results})
-def gpu_session() -> None:
-    """Pull the latest code, run the whole pipeline on the GPU, and keep the results."""
+def gpu_session(script: str) -> None:
+    """Pull the latest code, run one of the pod scripts on the GPU, and keep the results."""
     shell("git pull --ff-only")
     shell(RESTORE_CACHE)
     start_ollama()
     shell(GPU_CHECK)
     try:
-        shell("bash scripts/pod_run.sh 2>&1 | tee run.log")
+        shell(f"bash scripts/{script} 2>&1 | tee run.log")
     finally:
         shell(SAVE_RESULTS)
         results.commit()
 
 
 @app.local_entrypoint()
-def main() -> None:
+def main(script: str = "pod_run.sh") -> None:
     """Start the GPU session from your Mac."""
-    gpu_session.remote()
+    gpu_session.remote(script)

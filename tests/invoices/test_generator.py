@@ -18,7 +18,7 @@ def test_different_seed_gives_different_invoices() -> None:
 
 
 def test_at_least_twelve_layouts_used_evenly() -> None:
-    invoices = generate_invoices(48, seed=1)
+    invoices = generate_invoices(4 * len(LAYOUTS), seed=1)
     counts = Counter(invoice.layout_id for invoice in invoices)
     assert len(LAYOUTS) >= 12
     assert set(counts.values()) == {4}
@@ -43,9 +43,14 @@ def test_totals_add_up_and_tax_type_follows_the_states() -> None:
 
 
 def test_every_layout_prints_the_key_fields() -> None:
-    for invoice in generate_invoices(12, seed=3):
+    for invoice in generate_invoices(len(LAYOUTS), seed=3):
         assert invoice.answer.invoice_number in invoice.text
         assert invoice.answer.seller_gstin in invoice.text
+
+
+def test_one_layout_can_be_asked_for() -> None:
+    invoices = generate_invoices(5, seed=1, layout="L13")
+    assert {invoice.layout_id for invoice in invoices} == {"L13"}
 
 
 def test_indian_number_format() -> None:
