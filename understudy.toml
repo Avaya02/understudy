@@ -98,7 +98,7 @@ min_checker_precision = 0.95
 
 [router]
 # The small model that should take over, and the big model it replaces and falls back to.
-student = "student"
+student = "student-v3"
 big_model = "gemini"
 # Share of requests the student answers first in canary mode.
 canary_share = 0.1

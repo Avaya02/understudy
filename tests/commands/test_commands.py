@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from understudy.cli import app
 from understudy.commands.data import add_to_existing
+from understudy.config import load_config
 from understudy.invoices.generator import generate_invoices
 from understudy.schemas import Invoice, ModelScore
 from understudy.traces import read_jsonl
@@ -68,7 +69,8 @@ def test_gate_without_scores_says_what_to_run(project: Path) -> None:
     run("generate", "--count", "30")
     result = runner.invoke(app, ["gate", "--candidate", "student-v2"])
     assert result.exit_code == 1
-    assert "eval --model student" in result.output
+    current = load_config().router.student
+    assert f"eval --model {current}" in " ".join(result.output.split())
 
 
 def test_a_score_from_an_older_exam_is_left_out(project: Path) -> None:

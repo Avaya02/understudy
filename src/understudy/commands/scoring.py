@@ -190,7 +190,7 @@ def gate_command(
     console.print(gate_table(verdict))
     console.print(go_live_table(verdict.go_live))
     if verdict.passed:
-        advice = f'Passed. To switch over, set student = "{candidate}" under [router].'
+        advice = f'Passed. To switch over, set student = "{candidate}" under \\[router].'
     else:
         advice = f"Not passed. The router keeps using {current}."
     console.print(f"{advice} Wrote {path}, cost $0.")
