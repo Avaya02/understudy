@@ -98,7 +98,8 @@ def start_ollama() -> None:
 @app.function(gpu="L40S", timeout=5 * HOURS, volumes={RESULTS_DIR: results})
 def gpu_session(script: str) -> None:
     """Pull the latest code, run one of the pod scripts on the GPU, and keep the results."""
-    shell("git pull --ff-only")
+    # The image build edits uv.lock, which blocks a plain pull; this copy is throwaway.
+    shell(f"git fetch origin {BRANCH} && git reset --hard origin/{BRANCH}")
     shell(RESTORE_CACHE)
     start_ollama()
     shell(GPU_CHECK)

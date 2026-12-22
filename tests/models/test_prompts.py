@@ -78,7 +78,10 @@ def test_missing_field_raises() -> None:
 
 
 def test_invoice_text_from_prompt_undoes_build_user_prompt() -> None:
-    assert invoice_text_from_prompt(build_user_prompt("TAX INVOICE\nNo: A-1")) == "TAX INVOICE\nNo: A-1"
+    assert (
+        invoice_text_from_prompt(build_user_prompt("TAX INVOICE\nNo: A-1"))
+        == "TAX INVOICE\nNo: A-1"
+    )
 
 
 def test_prompt_written_another_way_comes_back_whole() -> None:
