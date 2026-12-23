@@ -134,7 +134,11 @@ max_clusters = 8
 
 [demo]
 # Web pages allowed to call the demo API from a browser.
-allowed_origins = ["http://localhost:3000"]
+allowed_origins = [
+    "http://localhost:3000",
+    "https://understudy.avayasharma.com",
+    "https://tryunderstudy.vercel.app",
+]
 # Live student runs each visitor may start per minute, so the public page cannot be flooded.
 tries_per_minute = 10
 # Held-out invoices offered as samples: the first ones in the file, not hand-picked.
