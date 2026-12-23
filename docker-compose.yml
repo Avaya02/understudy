@@ -22,12 +22,11 @@ services:
 
   # Downloads the student from Hugging Face on the first deploy, then stops.
   load-student:
-    image: ollama/ollama:0.40.19
+    build:
+      context: .
+      dockerfile: scripts/load_student.Dockerfile
     environment:
       OLLAMA_HOST: http://ollama:11434
-    volumes:
-      - ./scripts:/scripts:ro
-    entrypoint: ["bash", "/scripts/load_student.sh"]
     depends_on:
       - ollama
     restart: on-failure
