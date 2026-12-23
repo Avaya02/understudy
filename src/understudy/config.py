@@ -2,6 +2,7 @@
 
 import os
 import tomllib
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -79,6 +80,8 @@ class RouterSettings(BaseModel):
     student: str = "student"
     big_model: str = "gemini"
     canary_share: float = Field(default=0.1, ge=0, le=1)
+    # The safety switch looks at this many of the student's latest answers.
+    safety_window: int = Field(default=20, ge=1)
 
 
 class DemoSettings(BaseModel):
@@ -94,17 +97,44 @@ class DemoSettings(BaseModel):
     compare_models: list[str] = ["qwen-2b", "gemini"]
 
 
+class AgentSettings(BaseModel):
+    """The example accounts-payable agent: the model it calls, and when a person must approve."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # A model name from [models]; "router" sends the agent's calls through understudy serve.
+    model: str = "router"
+    # Invoices with a grand total above this many rupees always go to a person.
+    approval_limit: Decimal = Field(default=Decimal("500000"), gt=0)
+
+
+class MiningSettings(BaseModel):
+    """Failure mining: the embedding model, the model that names clusters, and the cluster cap."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_url: str = "http://localhost:11434/v1"
+    # A model name from [models]. Empty means the teacher.
+    namer: str = ""
+    max_clusters: int = Field(default=8, ge=2)
+
+
 class Config(BaseModel):
     """Everything in understudy.toml."""
 
     model_config = ConfigDict(extra="forbid")
 
+    # The package that holds the job: its answer shape, prompt, rules and examples.
+    job: str = "understudy.jobs.gst_invoice"
     models: dict[str, ModelSettings]
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
     training: TrainingSettings = Field(default_factory=TrainingSettings)
     go_live: GoLiveSettings = Field(default_factory=GoLiveSettings)
     router: RouterSettings = Field(default_factory=RouterSettings)
     demo: DemoSettings = Field(default_factory=DemoSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
+    mining: MiningSettings = Field(default_factory=MiningSettings)
 
     def get_model(self, name: str) -> ModelSettings:
         """Return the model with this short name, or raise a clear error."""

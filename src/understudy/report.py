@@ -5,7 +5,7 @@ from pathlib import Path
 from rich.table import Table
 
 from understudy.config import GoLiveSettings
-from understudy.schemas import GoLiveCheck, GoLiveVerdict, ModelScore, Report, utc_now
+from understudy.schemas import GateVerdict, GoLiveCheck, GoLiveVerdict, ModelScore, Report, utc_now
 
 INVOICES_PER_COST_UNIT = 1000
 
@@ -15,12 +15,27 @@ def make_check(name: str, value: float, minimum: float) -> GoLiveCheck:
     return GoLiveCheck(name=name, value=value, minimum=minimum, passed=value >= minimum)
 
 
-def go_live_verdict(score: ModelScore, bar: GoLiveSettings) -> GoLiveVerdict:
-    """Compare the student's held-out score with the go-live bar in understudy.toml."""
+def go_live_verdict(
+    score: ModelScore, bar: GoLiveSettings, frozen: dict[str, ModelScore | None] | None = None
+) -> GoLiveVerdict:
+    """Compare the student with the go-live bar, on today's exam and on every frozen past one.
+
+    A frozen exam the student has not taken yet counts as failed.
+    """
     checks = [
         make_check("Checker pass rate", score.checker_pass_rate, bar.min_checker_pass_rate),
         make_check("Checker precision", score.checker_precision, bar.min_checker_precision),
     ]
+    for name, frozen_score in (frozen or {}).items():
+        pass_rate = frozen_score.checker_pass_rate if frozen_score else 0.0
+        precision = frozen_score.checker_precision if frozen_score else 0.0
+        where = name if frozen_score else f"{name} (not scored)"
+        checks.append(
+            make_check(f"Checker pass rate, {where}", pass_rate, bar.min_checker_pass_rate)
+        )
+        checks.append(
+            make_check(f"Checker precision, {where}", precision, bar.min_checker_precision)
+        )
     return GoLiveVerdict(
         model=score.model, checks=checks, passed=all(check.passed for check in checks)
     )
@@ -92,6 +107,31 @@ def field_table(report: Report) -> Table:
         for field in report.scores[0].field_accuracy:
             row = [f"{score.field_accuracy.get(field, 0):.0%}" for score in report.scores]
             table.add_row(field, *row)
+    return table
+
+
+def layout_table(report: Report) -> Table:
+    """Invoices fully right per held-out layout, one column per model."""
+    table = Table(title="Invoices fully right by layout")
+    table.add_column("Layout")
+    for score in report.scores:
+        table.add_column(score.model, justify="right")
+    for layout_id in report.scores[0].layout_accuracy:
+        row = [f"{score.layout_accuracy.get(layout_id, 0):.0%}" for score in report.scores]
+        table.add_row(layout_id, *row)
+    return table
+
+
+def gate_table(verdict: GateVerdict) -> Table:
+    """The eval gate, set by set: the current student against the candidate."""
+    outcome = "may replace it" if verdict.passed else "may NOT replace it"
+    table = Table(title=f"{verdict.candidate} against {verdict.current}: {outcome}")
+    for heading in ["Eval set", "Invoices", verdict.current, verdict.candidate, "Result"]:
+        table.add_column(heading, justify="left" if heading == "Eval set" else "right")
+    for line in verdict.lines:
+        result = "[green]better[/green]" if line.passed else "[red]not better[/red]"
+        shares = [f"{line.current:.1%}", f"{line.candidate:.1%}"]
+        table.add_row(line.set_name, str(line.invoices), *shares, result)
     return table
 
 

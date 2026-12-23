@@ -2,32 +2,56 @@
 
 **Train a small model to take over one job from a big one, prove it is good enough, and switch traffic over safely.**
 
-![The demo page: the trained 2B student extracting a held-out invoice, with the checker's verdict on every field](web/public/try-it.png)
+![The demo: the small model reads an invoice, then the console shows each student version, its failures and the gate's decisions](web/public/demo.gif)
 
-Understudy is an open-source Python kit. Version 1 does one job: it turns the text of an Indian GST invoice into JSON. A 9B teacher model labels synthetic invoices, label-free rules throw out its bad answers, a 2B student is LoRA-trained on what is left, and every model is scored on invoice layouts that never appear in training. A router then lets the student answer only where the checker can vouch for it.
+Your agent pays a big model for one narrow job, thousands of times a day. Understudy is an open-source Python kit that trains a 2B model to do that job instead. It checks every answer, falls back to the big model when a check fails, and turns each failure into a test the next version must pass.
+
+The example job turns the text of an Indian GST invoice into JSON. [The trained model is on Hugging Face](https://huggingface.co/Avaya03/understudy-gst-invoice-2b).
 
 ## Headline results
 
-From the latest report card (run `20261214-235933`): 150 held-out invoices in 3 layouts no model trained on.
+150 synthetic invoices in three layouts no model trained on (report card `20261223-031741`):
 
-| | Student 2B, trained | Base 2B, before training | Teacher 9B | Gemini 3.1 Flash-Lite |
+| | Student 2B (v3) | Base 2B, before training | Teacher 9B | Gemini 3.1 Flash-Lite |
 | --- | ---: | ---: | ---: | ---: |
-| Field accuracy | **95.3%** | 90.7% | 98.3% | 99.3% |
-| Invoices with every field right | **60.0%** | 46.0% | 81.3% | 99.3% |
-| Answers the checker accepts | **62.0%** | 46.0% | 83.3% | 99.3% |
-| Of those, fully right (checker precision) | **96.8%** | 100.0% | 97.6% | 100.0% |
-| Cost per 1,000 invoices | **$0.00** | $0.00 | $0.00 | $1.09 |
+| Invoices with every field right | **99.3%** | 60.0% | 93.3% | 99.3% |
+| The same, on the first exam, now frozen | **98.7%** | 46.0% | 81.3% | 99.3% |
+| Of the answers the checker accepts, fully right | **100%** | 100% | 100% | 100% |
+| Model cost per 1,000 invoices | **$0.00** | $0.00 | $0.00 | $1.08 |
 
-- Training helped most on place of supply (71% → 97%) and CGST (89% → 100%).
-- It made **invoice number slightly worse** (67% → 64%). On one held-out layout the student copies the `#` from the label into the number.
-- The student is **not yet past the go-live bar.** It needs 75% of answers accepted by the checker and has 62%. The router keeps it in shadow or canary mode.
-- **Gemini is still far ahead on whole invoices:** 99.3% fully right against the student's 60.0%. The student costs nothing per call and runs on a laptop; Gemini costs $1.09 per 1,000 invoices. The router exists for exactly this gap: the student answers where the checker trusts it, and Gemini answers the rest.
+In shadow mode, over 1,000 replayed invoices with no errors, the student matched Gemini on every field of **98.5%** of them, and the checker sent back **1.3%** of its answers. The replay cost $1.06 in Gemini calls. These invoices come from the same generator as the training data, so this measures agreement on familiar traffic, not on new formats.
+
+It took three tries:
+
+| Student | Today's exam | First exam | Gate |
+| --- | ---: | ---: | --- |
+| v1 | 90.0% | 60.0% | First version. It stayed in shadow mode: below the go-live bar on the first exam |
+| v2 | 88.0% | 90.7% | **Turned away.** It fixed the mined failures but got worse on today's exam |
+| v3 | 99.3% | 98.7% | Passed on every test |
+
+**Read this with care.** After v2 failed, a person looked at its mistakes, added two training layouts and tightened one checking rule. So v3's score is not a fully blind result. The first exam's 60.0% is the honest starting point for a model trained once.
+
+### The loop, run once end to end, and a retrain that lost
+
+To test the loop, the agent was sent 80 invoices in a style the student had never seen: wholesale discounts, with a list price, a discount and a net price on every line. The style was picked because a quick probe of four new styles showed the student failing on it.
+
+1. **The router caught it.** The student passed only 2 of its first 20 checks. The safety switch turned it off, and Gemini answered the other 60. Every rejected answer had already been replaced by Gemini's.
+2. **`understudy improve` learned from it.** It turned 35 of the 66 failed invoices into tests, had the teacher answer the rest of the traffic, and trained `student-v4` on what passed the checker: 23 minutes on a rented GPU, about $0.77.
+3. **The gate turned it away.**
+
+| Invoices fully right | Student v3 | Student v4 |
+| --- | ---: | ---: |
+| New discount-style tests (35 invoices v3 had failed) | 0.0% | **100.0%** |
+| Today's exam (150) | **99.3%** | 93.3% |
+| First exam, frozen (150) | **98.7%** | 92.0% |
+
+v4 learned the new style from 35 examples, but an old mistake came back: on one layout it copies the long IRN code as the invoice number. So v3 stays, and discount invoices keep falling back to Gemini. This is one training run, so it does not show whether the new examples caused the slip or whether it was the luck of a retrain.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    G[Generate<br/>synthetic invoices,<br/>12 layouts] --> T[Teach<br/>Qwen3.5-9B<br/>extracts each one]
+    G[Generate<br/>synthetic invoices,<br/>15 layouts] --> T[Teach<br/>Qwen3.5-9B<br/>extracts each one]
     T --> C[Check<br/>label-free rules,<br/>no answer key]
     C --> K[Curate<br/>keep passes, dedupe,<br/>hold out 3 layouts]
     K --> L[Train<br/>LoRA on Qwen3.5-2B]
@@ -38,10 +62,10 @@ flowchart LR
     S -- checker fails --> B
 ```
 
-1. **Generate.** Code writes synthetic invoices, each with an answer key, in 12 text layouts.
+1. **Generate.** Code writes synthetic invoices, each with an answer key, in 15 text layouts.
 2. **Teach.** The teacher, Qwen3.5-9B (Apache-2.0), extracts every invoice. Each call is saved as a trace.
-3. **Check.** Rules accept or reject each answer without the answer key. They check the GSTIN check character, a valid state code for the place of supply, the tax arithmetic (CGST and SGST inside a state, IGST across states), the CGST Rule 46 invoice-number format, and that every value is actually printed in the text.
-4. **Curate.** Keep passing answers, drop duplicates, and remove the held-out layouts (L10, L11, L12) entirely.
+3. **Check.** Rules accept or reject each answer without the answer key. They check the GSTIN check character, a valid state code for the place of supply, the tax arithmetic (CGST and SGST inside a state, IGST across states), the CGST Rule 46 invoice-number format, and that every value is actually printed in the text, with item names printed in full.
+4. **Curate.** Keep passing answers, drop duplicates, and remove the held-out layouts (L10, L11, L13) and every invoice in a saved eval set.
 5. **Train.** bf16 LoRA on Qwen3.5-2B with Unsloth, on one rented GPU, exported as a Q8_0 GGUF.
 6. **Evaluate.** Score the regex baseline, the base student, the trained student, the teacher and Gemini on held-out layouts. The base model is scored in the same Q8_0 format, so the comparison is fair.
 7. **Serve.** An OpenAI-compatible router with four modes:
@@ -51,7 +75,23 @@ flowchart LR
    - **full**: every request tries the student first.
 
    A student answer the checker rejects is never served; the big model answers instead.
-8. **Demo.** One read-only page in `web/`.
+   In canary and full mode a **safety switch** watches the student's last 20 answers. If fewer than 75% pass the checker, the big model takes over everything and an alert is logged. Only a person can turn the student back on.
+8. **Demo.** A landing page with a live try-it, and a read-only console at `/console`.
+
+### Learning from real traffic
+
+An example accounts-payable agent, built with LangGraph, calls the router for its extraction step and records every step with OpenTelemetry. One command then closes the loop:
+
+```bash
+uv run understudy improve
+```
+
+1. **Find.** Run the current student on the agent's invoices, group the answers the checker rejects, and have the teacher name each group. Half of each group becomes a new test. The other half may be learned from.
+2. **Train.** On a rented GPU, the teacher answers the agent's invoices, and a new student trains on the answers that pass the checker. No invoice in any test is ever trained on.
+3. **Judge.** The new student must beat the current one on the exam and on every test ever made, and clear the go-live bar on today's exam and every frozen past exam.
+4. **Propose.** If it passes, open a pull request with the scores. Nothing changes until a person merges it.
+
+If your connection drops during training, the GPU run still finishes. `understudy improve --start-at collect` picks up its results without paying again.
 
 Training data comes only from the Apache-2.0 teacher. Gemini's outputs are never used for training: its API terms bar using it to build competing models.
 
@@ -74,12 +114,20 @@ The rest of the pipeline:
 | Command | What it does |
 | --- | --- |
 | `understudy curate` | Builds train and validation sets from checked teacher answers |
-| `understudy train` | LoRA training; GPU only (`scripts/modal_run.py` or `scripts/pod_setup.sh`) |
+| `understudy train` | LoRA training; GPU only (`scripts/modal_run.py`) |
 | `understudy eval --model student` | Scores a model on held-out layouts |
 | `understudy report` | Prints the report card and the go-live verdict |
 | `understudy serve --mode shadow` | Starts the router and the demo API on port 8000 |
 | `understudy replay --requests 1000` | Sends fresh invoices through the router and records agreement and fallback |
-| `understudy demo-export` | Saves the demo's samples and a snapshot for deploying |
+| `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router |
+| `understudy ingest` | Turns the agent's OpenTelemetry spans into traces |
+| `understudy mine` | Finds and names failure clusters, and saves each as an eval set |
+| `understudy eval --model student --set all` | Scores a model on every saved eval set |
+| `understudy freeze-exam exam-v1` | Keeps today's exam as an eval set before the held-out layouts change |
+| `understudy gate --candidate student-v2` | Decides whether a new student may replace the current one |
+| `understudy improve` | The whole loop: find failures, retrain on Modal, judge, open a pull request |
+| `understudy serve --clear-alert` | Lets the student answer again after the safety switch turned it off |
+| `understudy demo-export` | Saves the demo's samples, the console's data and the server settings for deploying |
 
 Models, paths, thresholds and the go-live bar live in `understudy.toml`. Secrets go in `.env` (copy `.env.example`); only `GEMINI_API_KEY` is needed, and only for the Gemini rows.
 
@@ -122,65 +170,86 @@ Traces are the kit's input format: JSONL, one call per line.
 
 `input` is the text the model saw and `output` is its raw reply. `metadata` is optional.
 
-The checker and the JSON schema in v1 are specific to GST invoices; another job needs its own checker. **Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models.
+**Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models.
+
+## Add your own job
+
+Nothing outside `src/understudy/jobs/` knows what an invoice is. A job is one folder that fills in one `Job` object:
+
+| You write | In the example job |
+| --- | --- |
+| The answer's shape, as a Pydantic model | [`schema.py`](src/understudy/jobs/gst_invoice/schema.py) |
+| The prompt | [`prompt.py`](src/understudy/jobs/gst_invoice/prompt.py) |
+| Rules that check an answer without knowing the right one | [`checker.py`](src/understudy/jobs/gst_invoice/checker.py) |
+| Optional: a generator of synthetic examples, and a rules-only baseline | [`generator.py`](src/understudy/jobs/gst_invoice/generator.py), [`regex_baseline.py`](src/understudy/jobs/gst_invoice/regex_baseline.py) |
+
+Then point `job` in `understudy.toml` at the folder. [`tests/jobs/test_base.py`](tests/jobs/test_base.py) runs a second job, sorting support tickets, through checking, scoring, curation and the router's checks. No model has been trained for a second job yet.
+
+It fits jobs with a structured answer that rules can check. It does not fit open-ended writing. You also need an exam: a few hundred real examples with answers a person has confirmed.
 
 ## Full report card
 
-150 held-out invoices (layouts L10, L11, L12). Latency for local models is from the GPU evaluation run with Ollama; Gemini's is over the network from a laptop. Local models cost nothing per call. Total eval cost: $0.16.
+150 held-out invoices (layouts L10, L11, L13). Local models ran with Ollama on a rented GPU, and Gemini over the network from a laptop, so the latencies are not a fair race. Local models cost nothing per call, but the server they run on is not free.
 
 | Model | Field accuracy | Fully right | Checker pass | Checker precision | Mean latency | Cost / 1k |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rules only (regex) | 50.9% | 0.0% | 0.0% | n/a | 0 ms | $0.00 |
-| Student before training (Qwen3.5-2B, Q8_0) | 90.7% | 46.0% | 46.0% | 100.0% | 5,560 ms | $0.00 |
-| **Student after training** | **95.3%** | **60.0%** | **62.0%** | **96.8%** | **3,373 ms** | **$0.00** |
-| Teacher (Qwen3.5-9B) | 98.3% | 81.3% | 83.3% | 97.6% | 8,154 ms | $0.00 |
-| Big model (Gemini 3.1 Flash-Lite) | 99.3% | 99.3% | 99.3% | 100.0% | 1,462 ms | $1.09 |
+| Rules only (regex) | 50.6% | 0.0% | 0.0% | n/a | 0 ms | $0.00 |
+| Student before training (Qwen3.5-2B, Q8_0) | 95.4% | 60.0% | 60.0% | 100.0% | 5,893 ms | $0.00 |
+| Student v2, turned away | 98.9% | 88.0% | 88.0% | 100.0% | 3,073 ms | $0.00 |
+| Student v1 | 99.1% | 90.0% | 90.0% | 100.0% | 4,852 ms | $0.00 |
+| Student v4, turned away | 99.4% | 93.3% | 93.3% | 100.0% | 3,708 ms | $0.00 |
+| Teacher (Qwen3.5-9B) | 99.4% | 93.3% | 93.3% | 100.0% | 7,787 ms | $0.00 |
+| Big model (Gemini 3.1 Flash-Lite) | 99.3% | 99.3% | 99.3% | 100.0% | 1,445 ms | $1.08 |
+| **Student v3** | **99.9%** | **99.3%** | **99.3%** | **100.0%** | **3,723 ms** | **$0.00** |
 
 Accuracy by field:
 
-| Field | Regex | Base 2B | Student 2B | Teacher 9B | Gemini |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| invoice_number | 0% | 67% | 64% | 85% | 99% |
-| invoice_date | 67% | 99% | 100% | 100% | 99% |
-| seller_gstin | 70% | 99% | 100% | 100% | 99% |
-| buyer_gstin | 70% | 85% | 91% | 100% | 99% |
-| place_of_supply | 69% | 71% | 97% | 99% | 99% |
-| line_items | 0% | 92% | 97% | 98% | 99% |
-| taxable_total | 0% | 96% | 100% | 100% | 99% |
-| cgst | 85% | 89% | 100% | 100% | 99% |
-| sgst | 85% | 100% | 100% | 100% | 99% |
-| igst | 82% | 100% | 100% | 100% | 99% |
-| grand_total | 33% | 100% | 100% | 100% | 99% |
+| Field | Regex | Base 2B | Student v1 | Student v3 | Teacher 9B | Gemini |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| invoice_number | 0.0% | 99.3% | 96.7% | 99.3% | 100.0% | 99.3% |
+| invoice_date | 66.7% | 100.0% | 100.0% | 100.0% | 100.0% | 99.3% |
+| seller_gstin | 70.0% | 100.0% | 100.0% | 100.0% | 100.0% | 99.3% |
+| buyer_gstin | 70.0% | 92.0% | 98.0% | 100.0% | 100.0% | 99.3% |
+| place_of_supply | 65.3% | 100.0% | 100.0% | 100.0% | 98.7% | 99.3% |
+| line_items | 0.0% | 80.7% | 95.3% | 100.0% | 94.7% | 99.3% |
+| taxable_total | 33.3% | 94.7% | 100.0% | 100.0% | 100.0% | 99.3% |
+| cgst | 84.7% | 84.0% | 100.0% | 100.0% | 100.0% | 99.3% |
+| sgst | 84.7% | 98.7% | 100.0% | 100.0% | 100.0% | 99.3% |
+| igst | 82.0% | 100.0% | 100.0% | 100.0% | 100.0% | 99.3% |
+| grand_total | 0.0% | 100.0% | 100.0% | 100.0% | 100.0% | 99.3% |
 
 Gemini's one miss was a single reply that was not valid JSON (a trailing comma), so every field of that invoice counts as wrong. Every model is held to the same rule.
 
-Go-live bar, from `understudy.toml`:
+Go-live bar for student v3, from `understudy.toml`:
 
-| Check | Student | Needs | Result |
-| --- | ---: | ---: | --- |
-| Checker pass rate | 62.0% | 75% | fail |
-| Checker precision | 96.8% | 95% | pass |
+| Check | Measured | Needs |
+| --- | ---: | ---: |
+| Checker pass rate, today's exam | 99.3% | 75% |
+| Checker precision, today's exam | 100.0% | 95% |
+| Checker pass rate, first exam | 99.3% | 75% |
+| Checker precision, first exam | 99.3% | 95% |
 
-**Verdict: not ready for all traffic. Shadow or canary only.** `understudy serve --mode full` refuses to start until the bar is cleared.
+`understudy serve --mode full` refuses to start until the latest report card says the student cleared the bar.
 
 ## Limits and what is synthetic
 
 - **Every invoice is synthetic.** They are generated by code, with made-up businesses and random GSTINs that only follow the format rules. Any match with a real business is chance. No real invoice was used anywhere.
 - Text only: no PDFs, scans or images.
-- 12 layouts is far fewer than real-world variety. Held-out layouts measure generalisation to unseen formats, but only to formats written by the same generator.
-- The checker cannot catch every wrong answer. 3.2% of the answers it accepted from the student had at least one wrong field.
+- The layouts are far fewer than real-world variety. Held-out layouts measure how the student copes with unseen formats, but one generator wrote them all, from the same lists of products and names.
+- The checker cannot catch every wrong answer. On the first exam it accepted one answer from student v3 that had a wrong field.
+- The rule that item names must be printed in full was written after seeing exam mistakes, so 100% precision on today's exam is not a blind result.
 - **The go-live bar was written after the first training run, not before as planned.** The thresholds are reasonable, but they were not fixed blind.
-- The 1,000-request router replay has not been run yet.
+- **Student v3 cannot read wholesale-discount invoices.** It failed 66 of 80, and one of one in a batch-and-expiry style. The checker rejected those answers, so they cost a Gemini call, not a wrong invoice.
+- Retraining can undo an earlier fix, as v4 did. Each student was trained once, so small differences between versions may be chance.
+- `improve` has not opened a real pull request yet, because v4 lost. That step has only run in tests.
+- Failure mining can split one problem into several groups: the discount failures became seven groups with near-identical names.
 
 ## Deploy
 
-The demo API ships as a Docker image (`Dockerfile`, `docker-compose.yml`) that serves the committed snapshot in `demo-data/` and runs only the student, never the big model. The page in `web/` is a Next.js app; set `NEXT_PUBLIC_API_URL` to the API's address.
+`understudy demo-export` writes everything the public demo serves to `demo-data/`, including its settings. The public server runs only the student, never the big model.
 
-To load the student into the Ollama container once:
-
-1. Put `student-q8_0.gguf` in `models/`.
-2. Run `docker compose exec ollama sh`.
-3. Inside it, create the model with the same Modelfile that `scripts/ollama_import.sh` writes.
+- **API:** `docker-compose.yml` starts the API and Ollama, and downloads the student from Hugging Face the first time. In Coolify, create a Docker Compose resource from this repo and give the `api` service a domain on port 8000. It needs no GPU and about 4 GB of free memory.
+- **Web:** deploy `web/` to Vercel with `NEXT_PUBLIC_API_URL` set to the API's address, then add the page's address to `allowed_origins` in `understudy.toml` and run `understudy demo-export` again.
 
 ## Credits
 

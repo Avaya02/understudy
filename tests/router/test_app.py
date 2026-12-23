@@ -3,16 +3,16 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from understudy.config import Config, DemoSettings, ModelSettings, PipelineSettings
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.models.base import ModelError, ModelResponse
-from understudy.models.prompts import build_user_prompt
 from understudy.report import build_report, save_report
 from understudy.router.app import create_app
 from understudy.router.demo import SAMPLES_FILE, build_samples
 from understudy.router.modes import Router
 from understudy.router.replay import save_stats
 from understudy.router.schemas import Mode, RouterStats
-from understudy.schemas import ModelScore
+from understudy.schemas import ModelScore, Trace
 from understudy.traces import write_jsonl
 
 INVOICE = generate_invoices(1, seed=4)[0]
@@ -44,7 +44,7 @@ def make_config(tmp_path: Path, tries_per_minute: int = 10) -> Config:
 def make_client(config: Config, student: FakeClient, mode: Mode | None = Mode.FULL) -> TestClient:
     router = None
     if mode is not None:
-        router = Router(student, FakeClient("gemini"), mode, 0.1)
+        router = Router(JOB, student, FakeClient("gemini"), mode, 0.1)
     return TestClient(create_app(config, student, router))
 
 
@@ -53,7 +53,7 @@ def chat_body() -> dict:
         "model": "anything",
         "messages": [
             {"role": "system", "content": "Extract."},
-            {"role": "user", "content": build_user_prompt(INVOICE.text)},
+            {"role": "user", "content": JOB.user_prompt(INVOICE.text)},
         ],
     }
 
@@ -99,7 +99,7 @@ def test_try_pasted_text_runs_only_the_student(tmp_path: Path) -> None:
 
 def test_try_sample_scores_fields_and_reuses_the_answer(tmp_path: Path) -> None:
     config = make_config(tmp_path)
-    samples = build_samples([INVOICE], tmp_path / "data" / "traces", {})
+    samples = build_samples(JOB, [INVOICE], tmp_path / "data" / "traces", {})
     write_jsonl(tmp_path / "runs" / "demo" / SAMPLES_FILE, samples)
     student = FakeClient("student")
     client = make_client(config, student, mode=None)
@@ -157,3 +157,35 @@ def test_report_and_stats_are_404_until_they_exist(tmp_path: Path) -> None:
     assert report["report"]["scores"][0]["model"] == "student"
     assert "student" in report["labels"]
     assert client.get("/api/router/stats").json()["run_id"] == "replay-1"
+
+
+def test_a_saved_answer_is_shown_first_and_a_live_run_replaces_it(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    trace = Trace(
+        model="student",
+        input=INVOICE.text,
+        output=GOOD_REPLY,
+        latency_ms=3400,
+        input_tokens=1,
+        output_tokens=1,
+        cost_usd=0,
+        metadata={"invoice_id": INVOICE.id},
+    )
+    traces_dir = tmp_path / "data" / "traces"
+    write_jsonl(traces_dir / "student.jsonl", [trace])
+    samples = build_samples(JOB, [INVOICE], traces_dir, {"student": "Student"})
+    write_jsonl(tmp_path / "runs" / "demo" / SAMPLES_FILE, samples)
+    student = FakeClient("student")
+    client = make_client(config, student, mode=None)
+    saved = client.post("/api/try", json={"sample_id": INVOICE.id}).json()
+    assert (saved["student"]["cached"], saved["student"]["latency_ms"]) == (True, 3400)
+    assert saved["comparisons"] == []
+    assert student.calls == 0
+    live = client.post("/api/try", json={"sample_id": INVOICE.id, "live": True}).json()
+    assert live["student"]["cached"] is False
+    assert student.calls == 1
+
+
+def test_console_is_404_until_exported(tmp_path: Path) -> None:
+    client = make_client(make_config(tmp_path), FakeClient("student"), mode=None)
+    assert client.get("/api/console").status_code == 404

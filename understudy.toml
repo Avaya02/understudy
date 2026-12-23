@@ -1,6 +1,9 @@
 # Understudy settings. Code looks models up by these short names, never by id.
 # Prices are USD per million tokens; local models cost nothing per call.
 
+# The job this kit is trained for. Another job is another folder like this one.
+job = "understudy.jobs.gst_invoice"
+
 [models.qwen-2b]
 label = "Student before training (Qwen3.5-2B)"
 provider = "openai_compat"
@@ -28,6 +31,37 @@ provider = "openai_compat"
 model_id = "understudy-student"
 base_url = "http://localhost:11434/v1"
 
+# The second student: trained again after mining, with L12 invoices added.
+[models.student-v2]
+label = "Student, retrained after mining"
+provider = "openai_compat"
+model_id = "understudy-student-v2"
+base_url = "http://localhost:11434/v1"
+
+# The third student: L14 and L15 teach it to ignore the IRN, and the checker now rejects
+# shortened item names, so it no longer learns them from the teacher.
+[models.student-v3]
+label = "Student, second retrain"
+provider = "openai_compat"
+model_id = "understudy-student-v3"
+base_url = "http://localhost:11434/v1"
+
+# The fourth student, trained by understudy improve to read wholesale discounts. It learned them
+# but copied the IRN on L11 again, so the gate turned it away.
+[models.student-v4]
+label = "Student, trained by improve"
+provider = "openai_compat"
+model_id = "understudy-student-v4"
+base_url = "http://localhost:11434/v1"
+
+# The router itself, so a client such as the example agent can call it like any model.
+# Start it first with: understudy serve. Its replies say who answered and what it cost.
+[models.router]
+label = "Understudy router"
+provider = "openai_compat"
+model_id = "understudy-router"
+base_url = "http://127.0.0.1:8000/v1"
+
 # The rules-only baseline: regular expressions, no model at all.
 [models.regex]
 label = "Rules only (regex)"
@@ -39,8 +73,10 @@ data_dir = "data"
 runs_dir = "runs"
 # The only model whose answers become training data. Must be Apache-2.0, never Gemini.
 teacher = "qwen-9b"
-# Layouts kept out of training entirely; eval scores only these.
-heldout_layouts = ["L10", "L11", "L12"]
+# Layouts kept out of training entirely; eval scores only these: the exam.
+# L12 was in the exam until mining showed the student fails on it. It is now trained on, L13
+# took its place, and the original exam is frozen as data/evals/frozen/exam-v1.jsonl.
+heldout_layouts = ["L10", "L11", "L13"]
 # Parallel model calls. 1 on the Mac; raise it on the GPU pod.
 workers = 1
 # Held-out invoices each model is scored on.
@@ -57,7 +93,7 @@ learning_rate = 2e-4
 lora_rank = 16
 batch_size = 4
 gradient_accumulation = 2
-output_dir = "runs/student"
+output_dir = "runs/student-v3"
 # q8_0 keeps the small LoRA change intact; q4 can round it away.
 gguf_quantization = "q8_0"
 # Modal L40S price (Dec 2026: $0.000553/second), for the cost line at the end of training.
@@ -73,10 +109,28 @@ min_checker_precision = 0.95
 
 [router]
 # The small model that should take over, and the big model it replaces and falls back to.
-student = "student"
+student = "student-v3"
 big_model = "gemini"
 # Share of requests the student answers first in canary mode.
 canary_share = 0.1
+# Safety switch: if fewer of the student's last 20 answers pass the checker than the go-live
+# bar's min_checker_pass_rate, the big model answers everything until a person clears it.
+safety_window = 20
+
+[agent]
+# The model the example agent's extract step calls. "router" goes through understudy serve.
+model = "router"
+# Invoices with a grand total above this many rupees always go to a person, whatever the checks say.
+approval_limit = 500000
+
+[mining]
+# Turns each rejected answer into numbers, so similar failures sit close together. Local, $0.
+embedding_model = "qwen3-embedding:0.6b"
+embedding_url = "http://localhost:11434/v1"
+# The model that names each failure cluster. Empty means the teacher.
+namer = ""
+# The most clusters mine may split failures into; it picks the best count up to this.
+max_clusters = 8
 
 [demo]
 # Web pages allowed to call the demo API from a browser.

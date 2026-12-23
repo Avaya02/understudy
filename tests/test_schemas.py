@@ -4,15 +4,8 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from understudy.schemas import (
-    CheckedTrace,
-    CheckResult,
-    Extraction,
-    Invoice,
-    ModelScore,
-    Report,
-    Trace,
-)
+from understudy.jobs.gst_invoice.schema import Extraction, Invoice
+from understudy.schemas import CheckedTrace, CheckResult, ModelScore, Report, Trace
 
 
 def make_extraction_data() -> dict:

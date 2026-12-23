@@ -1,10 +1,11 @@
 """Build the right client for a model's short name in understudy.toml."""
 
 from understudy.config import Config, ConfigError, get_secret
+from understudy.jobs.base import load_job
 from understudy.models.base import AsyncModelClient, ModelClient
 from understudy.models.gemini import GeminiClient
 from understudy.models.openai_compat import OpenAICompatClient
-from understudy.regex_baseline import RegexClient
+from understudy.models.rules import RulesClient
 
 
 def build_client(name: str, config: Config) -> ModelClient:
@@ -13,7 +14,10 @@ def build_client(name: str, config: Config) -> ModelClient:
     if settings.provider == "gemini":
         return GeminiClient(name, settings, get_secret("GEMINI_API_KEY"))
     if settings.provider == "regex":
-        return RegexClient(name)
+        job = load_job(config.job)
+        if job.baseline is None:
+            raise ConfigError(f"'{name}' needs rules, but {config.job} has no baseline.")
+        return RulesClient(name, job)
     return OpenAICompatClient(name, settings)
 
 

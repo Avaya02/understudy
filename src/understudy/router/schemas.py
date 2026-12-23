@@ -3,9 +3,9 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from understudy.schemas import Extraction, Report, StrictModel, new_trace_id, utc_now
+from understudy.schemas import Report, StrictModel, new_trace_id, utc_now
 
 
 class Mode(StrEnum):
@@ -30,6 +30,8 @@ class RoutingInfo(StrictModel):
     fallback: bool = False
     student_passed: bool | None = None  # None when the student was not asked
     failed_fields: list[str] = Field(default_factory=list)
+    # The safety switch had turned the student off, so the big model answered.
+    student_paused: bool = False
     # Shadow mode only: share of fields where the student gave the big model's answer.
     agreement: float | None = Field(default=None, ge=0, le=1)
     student_error: str = ""
@@ -114,7 +116,8 @@ class ModelAnswer(StrictModel):
     label: str
     model: str
     output: str
-    extraction: Extraction | None
+    # The answer as plain JSON, because its fields depend on the job.
+    extraction: dict[str, JsonValue] | None
     fields: list[FieldResult]
     passed: bool
     latency_ms: int = Field(ge=0)
@@ -128,7 +131,7 @@ class Sample(StrictModel):
     id: str
     layout_id: str
     text: str
-    answer: Extraction
+    answer: dict[str, JsonValue]
     saved_answers: list[ModelAnswer]
 
 
@@ -145,6 +148,8 @@ class TryRequest(StrictModel):
 
     sample_id: str | None = None
     text: str | None = Field(default=None, max_length=10_000)
+    # True runs the student now, even when a saved answer to this sample exists.
+    live: bool = False
 
 
 class TryResult(StrictModel):
@@ -153,7 +158,7 @@ class TryResult(StrictModel):
     text: str
     student: ModelAnswer
     comparisons: list[ModelAnswer]
-    answer: Extraction | None
+    answer: dict[str, JsonValue] | None
 
 
 class DemoReport(StrictModel):

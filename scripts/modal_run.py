@@ -1,12 +1,16 @@
-"""Run the whole GPU session on Modal: label, check, curate, train, export, evaluate.
+"""Run a GPU session on Modal: the first training run, or a retrain after mining.
 
 One-time login:  uvx modal setup
-Start the run:   uvx modal run --detach scripts/modal_run.py
-Get the results: uvx modal volume get understudy-results latest .
+First run:       uvx modal run --detach scripts/modal_run.py
+Retrain:         uv run understudy improve, which uploads data/, runs this and gets the results
+
+The pod runs the code that is on your Mac, so nothing has to be pushed first.
 """
 
 import os
 import subprocess
+import time
+from pathlib import Path
 
 import modal
 
@@ -14,6 +18,8 @@ REPO_URL = "https://github.com/Avaya02/understudy.git"
 BRANCH = "speedrun"
 REPO_DIR = "/root/understudy"
 RESULTS_DIR = "/results"
+MAC_CODE_DIR = "/mac"
+CODE = ["src", "scripts", "pyproject.toml", "uv.lock"]
 BASE_GGUF_URL = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q8_0.gguf"
 HOURS = 60 * 60
 
@@ -51,6 +57,15 @@ image = (
     )
 )
 
+if modal.is_local():
+    root = Path(__file__).parent.parent
+    for name in CODE:
+        local, remote = root / name, f"{MAC_CODE_DIR}/{name}"
+        if local.is_dir():
+            image = image.add_local_dir(local, remote, ignore=["**/__pycache__"])
+        else:
+            image = image.add_local_file(local, remote)
+
 app = modal.App("understudy", image=image)
 results = modal.Volume.from_name("understudy-results", create_if_missing=True)
 
@@ -71,8 +86,8 @@ mkdir -p data runs
 rm -rf {RESULTS_DIR}/data {RESULTS_DIR}/latest
 mkdir -p {RESULTS_DIR}/latest
 cp -r data {RESULTS_DIR}/data
-tar -czf {RESULTS_DIR}/latest/results.tar.gz --exclude='runs/student/checkpoints' \
-  --exclude='runs/student/gguf*' --exclude='*.gguf' data runs
+tar -czf {RESULTS_DIR}/latest/results.tar.gz --exclude='runs/*/checkpoints' \
+  --exclude='runs/*/gguf*' --exclude='*.gguf' --exclude='data/otel' --exclude='data/agent' data runs
 if [ -f run.log ]; then cp run.log {RESULTS_DIR}/latest/; fi
 GGUF="$(find runs -iname '*q8_0*.gguf' ! -iname '*mmproj*' -print -quit)"
 if [ -n "$GGUF" ]; then cp "$GGUF" {RESULTS_DIR}/latest/student-q8_0.gguf; fi
@@ -94,20 +109,27 @@ def start_ollama() -> None:
 
 # The timeout is the auto-stop: Modal ends the container after 5 hours whatever happens.
 @app.function(gpu="L40S", timeout=5 * HOURS, volumes={RESULTS_DIR: results})
-def gpu_session() -> None:
-    """Pull the latest code, run the whole pipeline on the GPU, and keep the results."""
-    shell("git pull --ff-only")
+def gpu_session(script: str, config: str) -> None:
+    """Copy in the Mac's code, run one of the pod scripts on the GPU, and keep the results."""
+    started = time.monotonic()
+    names = " ".join(CODE)
+    shell(f"rm -rf {names} && cp -r {MAC_CODE_DIR}/. .")
+    if config:
+        os.environ["UNDERSTUDY_CONFIG"] = config
     shell(RESTORE_CACHE)
     start_ollama()
     shell(GPU_CHECK)
     try:
-        shell("bash scripts/pod_run.sh 2>&1 | tee run.log")
+        shell(f"bash scripts/{script} 2>&1 | tee run.log")
     finally:
         shell(SAVE_RESULTS)
+        minutes = (time.monotonic() - started) / 60
+        Path(RESULTS_DIR, "latest", "minutes.txt").write_text(f"{minutes:.1f}")
         results.commit()
 
 
 @app.local_entrypoint()
-def main() -> None:
-    """Start the GPU session from your Mac."""
-    gpu_session.remote()
+def main(script: str = "pod_run.sh", config: str = "") -> None:
+    """Start the GPU session from your Mac, and wait for it."""
+    # Modal cancels a .remote() call when the Mac sleeps. A spawned one runs to the end.
+    gpu_session.spawn(script, config).get()

@@ -8,8 +8,10 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from understudy.config import Config
+from understudy.console.build import load_console
+from understudy.console.schemas import ConsoleData
+from understudy.jobs.base import Job, load_job
 from understudy.models.base import AsyncModelClient, ModelError
-from understudy.models.prompts import build_system_prompt, build_user_prompt
 from understudy.report import load_latest_report
 from understudy.router.demo import RateLimiter, load_samples, make_answer
 from understudy.router.modes import Routed, Router, try_call
@@ -39,11 +41,12 @@ class AppState:
     """What every request handler needs, made once when the server starts."""
 
     config: Config
+    job: Job
     student: AsyncModelClient
     router: Router | None  # None on the public demo, so it can never spend big-model credits
     limiter: RateLimiter
     samples: dict[str, Sample] = field(default_factory=dict)
-    # The student's answers to samples, so a second visitor does not wait for the same one.
+    # The student's answers to samples: saved ones first, then any newer live ones.
     sample_answers: dict[str, ModelAnswer] = field(default_factory=dict)
 
 
@@ -55,7 +58,10 @@ def get_state(request: Request) -> AppState:
 async def health(request: Request) -> dict[str, str]:
     """Liveness check for Docker and the deploy platform."""
     router = get_state(request).router
-    return {"status": "ok", "mode": router.mode.value if router else "demo-only"}
+    if router is None:
+        return {"status": "ok", "mode": "demo-only"}
+    student = "paused by the safety switch" if router.student_paused else "ok"
+    return {"status": "ok", "mode": router.mode.value, "student": student}
 
 
 @routes.post("/v1/chat/completions")
@@ -64,7 +70,7 @@ async def chat_completions(body: ChatRequest, request: Request) -> ChatCompletio
     state = get_state(request)
     if state.router is None:
         raise HTTPException(503, "This server runs the demo only; the router is switched off.")
-    system_prompt = build_system_prompt()
+    system_prompt = state.job.system_prompt()
     user_prompt = ""
     for message in body.messages:
         if message.role == "system":
@@ -72,7 +78,7 @@ async def chat_completions(body: ChatRequest, request: Request) -> ChatCompletio
         if message.role == "user":
             user_prompt = message.content
     if not user_prompt:
-        raise HTTPException(422, "The request needs a user message with the invoice text.")
+        raise HTTPException(422, "The request needs a user message with the input text.")
     run_id = request.headers.get("x-understudy-run", "live")
     try:
         routed = await state.router.route(system_prompt, user_prompt, run_id)
@@ -120,6 +126,15 @@ async def router_stats(request: Request) -> RouterStats:
     return stats
 
 
+@routes.get("/api/console")
+async def console(request: Request) -> ConsoleData:
+    """What the loop has done so far: models, agent runs, failures, gates and alerts."""
+    data = load_console(get_state(request).config.pipeline.runs_dir / "demo")
+    if data is None:
+        raise HTTPException(404, "No console snapshot yet. Run: understudy demo-export")
+    return data
+
+
 @routes.get("/api/samples")
 async def samples(request: Request) -> list[SampleSummary]:
     """The held-out invoices a visitor can pick from."""
@@ -142,27 +157,48 @@ async def try_student(body: TryRequest, request: Request) -> TryResult:
     text = sample.text if sample else (body.text or "").strip()
     if not text:
         raise HTTPException(422, "Pick a sample or paste some invoice text.")
-    student_answer = await student_answer_for(state, text, sample)
+    student_answer = await student_answer_for(state, text, sample, body.live)
     return TryResult(
         text=text,
         student=student_answer,
-        comparisons=sample.saved_answers if sample else [],
+        comparisons=other_answers(sample, state.student.name) if sample else [],
         answer=sample.answer if sample else None,
     )
 
 
-async def student_answer_for(state: AppState, text: str, sample: Sample | None) -> ModelAnswer:
-    """The student's checked answer. Sample answers are kept; pasted text is always run fresh."""
-    if sample and sample.id in state.sample_answers:
+def other_answers(sample: Sample, student: str) -> list[ModelAnswer]:
+    """The saved answers of every model except the student."""
+    return [answer for answer in sample.saved_answers if answer.model != student]
+
+
+def saved_student_answers(samples: dict[str, Sample], student: str) -> dict[str, ModelAnswer]:
+    """The student's saved answer to each sample that has one."""
+    answers = {}
+    for sample in samples.values():
+        for answer in sample.saved_answers:
+            if answer.model == student:
+                answers[sample.id] = answer
+    return answers
+
+
+async def student_answer_for(
+    state: AppState, text: str, sample: Sample | None, live: bool
+) -> ModelAnswer:
+    """The student's checked answer. Samples use a saved answer unless a live run is asked for."""
+    if sample and not live and sample.id in state.sample_answers:
         return state.sample_answers[sample.id].model_copy(update={"cached": True})
-    response, error = await try_call(state.student, build_system_prompt(), build_user_prompt(text))
+    response, error = await try_call(
+        state.student, state.job.system_prompt(), state.job.user_prompt(text)
+    )
     if response is None:
         # The reason names internal hosts, so it goes to the server log, not to the visitor.
         logger.warning("Student call failed: %s", error)
         raise HTTPException(503, "The student model is not answering right now. Try again soon.")
     label = state.config.get_model(state.student.name).label
-    expected = sample.answer if sample else None
-    answer = make_answer(label, state.student.name, response, text, expected, cached=False)
+    expected = state.job.answer_model.model_validate(sample.answer) if sample else None
+    answer = make_answer(
+        state.job, label, state.student.name, response, text, expected, cached=False
+    )
     if sample:
         state.sample_answers[sample.id] = answer
     return answer
@@ -177,12 +213,15 @@ def create_app(config: Config, student: AsyncModelClient, router: Router | None)
         allow_methods=["GET", "POST"],
         allow_headers=["content-type"],
     )
+    samples = load_samples(config.pipeline.runs_dir / "demo")
     app.state.understudy = AppState(
         config=config,
+        job=load_job(config.job),
         student=student,
         router=router,
         limiter=RateLimiter(config.demo.tries_per_minute),
-        samples=load_samples(config.pipeline.runs_dir / "demo"),
+        samples=samples,
+        sample_answers=saved_student_answers(samples, student.name),
     )
     app.include_router(routes)
     return app

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,20 @@ def test_repo_config_loads() -> None:
     assert gemini.provider == "gemini"
     assert gemini.model_id == "gemini-3.1-flash-lite"
     assert config.get_model("qwen-2b").provider == "openai_compat"
+
+
+def test_agent_calls_the_router_by_default() -> None:
+    config = load_config(REPO_CONFIG_PATH)
+    assert config.agent.model == "router"
+    assert config.get_model("router").base_url == "http://127.0.0.1:8000/v1"
+    assert config.agent.approval_limit == Decimal("500000")
+
+
+def test_approval_limit_must_be_positive(tmp_path: Path) -> None:
+    content = '[models.x]\nprovider = "regex"\nmodel_id = "x"\n[agent]\napproval_limit = 0\n'
+    path = write_file(tmp_path, "understudy.toml", content)
+    with pytest.raises(ConfigError, match="invalid"):
+        load_config(path)
 
 
 def test_missing_file_raises() -> None:
@@ -65,3 +80,10 @@ def test_missing_secret_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv(SECRET_NAME, raising=False)
     with pytest.raises(ConfigError, match=f"{SECRET_NAME} is not set"):
         get_secret(SECRET_NAME, tmp_path / "missing.env")
+
+
+def test_mining_embeds_locally_and_names_with_the_teacher() -> None:
+    config = load_config(REPO_CONFIG_PATH)
+    assert config.mining.embedding_url.startswith("http://localhost:11434")
+    assert config.mining.namer == ""
+    assert config.mining.max_clusters >= 2

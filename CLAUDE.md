@@ -15,9 +15,11 @@ v1 does one job: turn the text of an Indian GST invoice into JSON.
 5. **Train:** LoRA fine-tune of the student on a rented RTX 4090.
 6. **Evaluate:** score regex rules, the base student, the trained student, the teacher and Gemini on held-out layouts, and write a report card.
 7. **Serve:** an OpenAI-compatible router with four modes: off, shadow, canary, full. A student answer that fails the checker falls back to Gemini.
-8. **Demo:** one read-only web page.
+8. **Demo:** a landing page with a live try-it, and a read-only console.
 
-Not in v1: PDFs or images, logins or accounts, billing, more than one UI page, a second job, Kubernetes or microservices.
+**v2** builds the loop around a real agent, the way a team would use the kit. An example accounts-payable agent, written with LangGraph, calls the router for its extraction step. Every agent step is traced with OpenTelemetry. Understudy reads those traces, finds where answers fail, turns each failure pattern into an eval set, trains a better student on fresh teacher answers, and moves traffic only when the evals prove it is safe.
+
+Not in scope: PDFs or images, logins or accounts, billing, more UI than the landing page and the console, a second distilled job, Kubernetes or microservices. The agent is an example client of the kit, not a product. The kit itself works for any job with a structured answer: everything about GST invoices lives in `jobs/gst_invoice/`, and a second job is another folder like it.
 
 ## Working with Avaya
 
@@ -25,8 +27,8 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 
 - Before creating a file, say in 2 or 3 lines what it does and why it exists.
 - After writing it, name the 1 or 2 Python ideas it uses, in plain words.
-- Build one module and its tests at a time, never several modules in one go.
-- Work only on the current milestone. Stop at its done-when check and let Avaya run it himself.
+- At the start of a step, ask for every approval it needs in one message: dependencies, spend over $1, anything outside the milestone. Then build the whole step without check-ins, and stop for anything the approvals did not cover.
+- Work only on the current milestone. List other work worth doing at the end and leave it alone. Stop at the step's done-when check and let Avaya run it.
 - Ask before adding a dependency, a new top-level folder, or anything outside the milestone.
 - Propose a commit message after each step. Avaya commits.
 
@@ -40,6 +42,7 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 | Backup for any Qwen3.5 role | Gemma 4 (E2B as the student) | Same as the role it replaces |
 
 - **Never train on Gemini outputs.** Gemini's API terms bar using it to develop competing models. Training data comes only from Apache-2.0 models.
+- The agent's traces often hold Gemini answers (whenever the router serves the big model). Ingested traces keep the model that answered, and curate takes only the teacher's answers. Use the agent's inputs freely; re-run the teacher on them for training answers.
 - Model names and ids live in `understudy.toml`, never in code. Confirm exact Hugging Face ids at setup.
 - Gemini calls: thinking off; Batch API for any run over 500 requests.
 
@@ -50,6 +53,7 @@ Avaya is a full-stack engineer (TypeScript, React, Node, Postgres) learning Pyth
 - Typer for the CLI; Rich for tables, progress bars and colour.
 - `google-genai` for Gemini; `httpx` for vLLM and Ollama, which both speak the OpenAI API.
 - FastAPI and Uvicorn for the router and the demo API.
+- LangGraph for the example agent; the OpenTelemetry SDK for its traces.
 - Optional dependency groups: `train` (Unsloth, or TRL with PEFT; installed only on the GPU pod) and `mlx` (mlx-lm for small Mac tests).
 - `web/`: Next.js App Router, TypeScript, Tailwind.
 - A Dockerfile for the API. Apache-2.0 license.
@@ -67,33 +71,67 @@ understudy/
 ├── Dockerfile
 ├── .github/workflows/ci.yml
 ├── src/understudy/
-│   ├── cli.py                # Typer commands, one per stage
+│   ├── cli.py                # the list of commands, nothing else
+│   ├── commands/             # what each command does and prints
+│   │   ├── shared.py         # console, clean stops, cost estimates, running a model
+│   │   ├── data.py           # generate, teach, check, curate, train
+│   │   ├── scoring.py        # eval, report, gate, freeze-exam
+│   │   ├── router.py         # serve, replay, demo-export
+│   │   ├── agent.py          # agent, ingest
+│   │   ├── mining.py         # mine
+│   │   └── improve.py        # improve: the whole loop in one command
+│   ├── jobs/                 # everything that differs from company to company
+│   │   ├── base.py           # the Job object the rest of the kit works with
+│   │   └── gst_invoice/      # the example job
+│   │       ├── job.py        # JOB: assembles the files below
+│   │       ├── schema.py     # Extraction, LineItem, and how to compare them
+│   │       ├── prompt.py     # the extraction prompt
+│   │       ├── checker.py    # label-free rules, one result per field
+│   │       ├── gstin.py      # GSTIN check character and state codes
+│   │       ├── layouts.py    # text layout templates
+│   │       ├── new_formats.py # four styles kept back to test the improve loop
+│   │       ├── generator.py  # synthetic invoices and answer keys
+│   │       └── regex_baseline.py # the rules-only baseline
 │   ├── config.py             # loads understudy.toml and .env
-│   ├── schemas.py            # Invoice, Extraction, Trace, CheckResult, Report
-│   ├── invoices/
-│   │   ├── gstin.py          # GSTIN check character and state codes
-│   │   ├── layouts.py        # text layout templates
-│   │   └── generator.py      # synthetic invoices and answer keys
-│   ├── checker.py            # label-free checks, one result per field
+│   ├── paths.py              # where every generated file lives
+│   ├── schemas.py            # Example, Trace, CheckResult, ModelScore, Report
 │   ├── traces.py             # read and write JSONL traces
 │   ├── models/
 │   │   ├── base.py           # the ModelClient interface
-│   │   ├── openai_compat.py  # vLLM, Ollama and the served student
+│   │   ├── factory.py        # builds the right client for a model name
+│   │   ├── openai_compat.py  # vLLM, Ollama, the served student and the router
 │   │   ├── gemini.py         # the big model, with cost tracking
-│   │   └── prompts.py        # the extraction prompt
-│   ├── regex_baseline.py     # the rules-only baseline
+│   │   ├── embeddings.py     # text to vectors, for failure mining
+│   │   └── rules.py          # a job's baseline, behind the ModelClient interface
+│   ├── runner.py             # run a model over invoices, cached by input hash
 │   ├── curate.py             # filter, dedupe, split by layout
 │   ├── train/
-│   │   ├── lora.py           # LoRA training, GPU pod only
-│   │   └── export.py         # merge and export to GGUF
-│   ├── evaluate.py           # run a model on held-out data, score fields
+│   │   └── lora.py           # LoRA training and GGUF export, GPU only
+│   ├── evaluate.py           # score a model's answers against the answer keys
+│   ├── eval_sets.py          # the exam, mined sets and frozen exams; keeps them out of training
+│   ├── gate.py               # may a new student replace the current one?
 │   ├── report.py             # report card JSON and Rich tables
-│   └── router/
-│       ├── app.py            # FastAPI: /v1/chat/completions and the demo API
-│       ├── modes.py          # off, shadow, canary, full
-│       └── replay.py         # replay requests, log agreement and fallback
-├── web/                      # Next.js demo page
-├── scripts/pod_setup.sh      # one-command setup on a RunPod pod
+│   ├── router/
+│   │   ├── app.py            # FastAPI: /v1/chat/completions and the demo API
+│   │   ├── modes.py          # off, shadow, canary, full
+│   │   ├── safety.py         # the safety switch and its alert log
+│   │   ├── replay.py         # replay requests, log agreement and fallback
+│   │   ├── demo.py           # demo samples, snapshot and rate limit
+│   │   └── schemas.py        # router and demo API shapes
+│   ├── console/              # the console page's data
+│   │   ├── schemas.py        # what the page shows
+│   │   ├── runs.py           # OpenTelemetry spans to agent runs
+│   │   └── build.py          # collects everything into one snapshot
+│   ├── agent/
+│   │   ├── graph.py          # the LangGraph accounts-payable agent
+│   │   └── tracing.py        # OpenTelemetry setup and span export
+│   ├── ingest.py             # OpenTelemetry spans to Trace rows
+│   ├── mining.py             # failure clusters to eval sets
+│   ├── improve.py            # naming, settings edits and the pull request's text
+│   └── pull_request.py       # opens a pull request without touching your files
+├── web/                      # Next.js: the landing page and /console
+├── scripts/                  # GPU setup: Modal (used in v1) and RunPod
+├── demo-data/                # what the public demo serves, written by demo-export
 ├── data/                     # git-ignored
 ├── runs/                     # git-ignored, one folder per run
 └── tests/                    # mirrors src/understudy
@@ -103,7 +141,7 @@ understudy/
 
 JSONL under `data/`, one Pydantic model per row, all defined in `schemas.py`.
 
-- **Invoice:** id, layout_id, text, answer.
+- **Example:** id, layout_id, text, answer. The answer's shape comes from the job. In the GST job an example is called an Invoice.
 - **Trace:** trace_id, created_at, model, input, output, latency_ms, input_tokens, output_tokens, cost_usd.
 - **CheckedTrace:** a trace, one CheckResult per field, and passed.
 - **Report card:** `runs/<run_id>/report.json`, shown with Rich in the terminal and on the demo page.
@@ -123,6 +161,15 @@ The trace format is the kit's public input: people bring their own logs in it. K
 | `understudy report` | Prints the latest report card |
 | `understudy serve --mode shadow` | Starts the router |
 | `understudy replay --requests 1000` | Replays requests through the router |
+| `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router by default |
+| `understudy ingest` | v2 step 2: turns the agent's OpenTelemetry spans into traces |
+| `understudy eval --model agent` | Scores the answers the agent was served; `--source agent` scores any model on the agent's invoices |
+| `understudy mine` | v2 step 3: finds and names failure clusters, writes eval sets |
+| `understudy eval --model <name> --set all` | Scores a model on every eval set: mined and frozen |
+| `understudy freeze-exam <name>` | Saves today's exam as an eval set; run it before changing `heldout_layouts` |
+| `understudy gate --candidate <name>` | Decides whether a new student may replace the current one |
+| `understudy improve` | The loop in one command: find failures, retrain on Modal, gate, open a pull request |
+| `understudy serve --clear-alert` | Lets the student answer again after the safety switch turned it off |
 
 Every command ends with a short Rich summary: what it read, what it wrote, counts, time and cost.
 
@@ -140,6 +187,8 @@ Professional, but readable by someone in their first month of Python.
 - Raise errors with a clear message. No bare `except`. No `print` in library code; only the CLI prints, with Rich.
 - Tests mirror modules. The GSTIN check and the checker are the core: test every rule, passing and failing.
 - A step is done only when `uv run ruff format`, `uv run ruff check` and `uv run pytest` all pass.
+- While working, run the tests for what you changed. Run ruff format, ruff check and the full pytest once at the end of a step.
+- Keep live model runs small (two dozen invoices or fewer), say what each cost, and don't re-run passing checks or benchmarks unless asked.
 
 ## Cost rules
 
@@ -153,7 +202,12 @@ Professional, but readable by someone in their first month of Python.
 - Every invoice is synthetic. Say so in the README and on the demo page.
 - No EvidentlyAEO code, data, prompts or schema anywhere in this repo.
 - The report card is the only source of numbers for the README, posts and resume. Report losses as plainly as wins.
+- An invoice in any eval set is never trained on. `eval_sets.py` enforces it for `teach` and `curate`.
+- When the exam changes, freeze the old one first. The go-live bar applies to today's exam and every frozen one.
 - Write the go-live bar into `understudy.toml` before the first training run.
+- The kit outside `jobs/` never imports a job. Only the example agent may, because it is a client of one job. `tests/jobs/test_base.py` enforces it.
+- `improve` never changes which model is live. It opens a pull request and a person merges it.
+- Once the safety switch turns a student off, only a person turns it back on.
 - Credit Agnost AI (YC S26) in the README as the inspiration.
 
 ## Milestones
@@ -168,15 +222,33 @@ Professional, but readable by someone in their first month of Python.
 | 5 | Demo API and page, Dockerfile, deploy (API on the VPS with Coolify, web on Vercel), README | Someone else runs the demo from the README alone |
 | 6 | Buffer and polish; publish the repo, and the student on Hugging Face with a model card | Repo and model public, demo live, CI green |
 
+v1 status (2026-12-20): weeks 0 to 5 are built, except the replay and the deploy. The student beats regex and its base model, but does not clear the go-live bar (checker pass 62.0% against 75%). The rest of v1 moves into v2 step 5.
+
+### v2: the loop around a real agent
+
+| Step | Build | Done when |
+| --- | --- | --- |
+| 1. Agent | `agent/graph.py`: an accounts-payable agent in LangGraph (extract, validate, then approve or send to review). Its extract step calls `[agent] model`, the router by default, like any OpenAI-compatible API; `understudy agent` | With the router running, `understudy agent --count 20` prints each invoice's decision, the reasons, and which model answered |
+| 2. Tracing | OpenTelemetry spans for every agent step, named by the GenAI semantic conventions and written to `data/otel/`; `ingest.py` turns the model-call spans into Trace rows; `understudy ingest` | `check`, `curate` and `eval` run on traces the agent wrote |
+| 3. Failure mining | `mining.py`: embed the traces the checker rejected, cluster them, and have the teacher name each cluster; each cluster becomes an eval set in `data/evals/`; `understudy mine` | `understudy mine` lists named failure clusters with counts, and `understudy eval` scores each set |
+| 4. Close the loop | Fresh teacher answers for the biggest clusters, retraining, and an eval gate: a new student must beat the last one on every cluster set and on the held-out layouts | The student clears the go-live bar, or the report card says plainly why not |
+| 5. Ship | The 1,000-request replay, the API deployed, the student on Hugging Face with a model card, a demo GIF, README v2 | Demo live, model public, CI green |
+
+v2 status (2026-12-22): steps 1 to 3 are built. Mining found that the student's rejections cluster on layouts L12 (it keeps the `#` before the invoice number) and L11 (it copies the IRN). Step 4 ran on 2026-12-22: `student-v2` was trained with L12 in the mix. It gets 90.7% of the frozen `exam-v1` fully right (was 60.0%), but 88.0% of today's exam (was 90.0%), and its checker precision there is 94.96% against 95%. It failed the gate, so the router keeps `student`. Two causes: no training layout prints an IRN, so it copies the IRN on L11; and the teacher drops pack sizes ("25 kg bag") from descriptions, which the checker did not catch. Round two fixes both: training layouts L14 and L15 print an IRN, and the checker rejects item names that are cut short. That rule was written after seeing the exam errors, so its 100% precision there is not a blind result. `student-v3` passed the gate the same day: 99.3% of today's exam fully right (Gemini also 99.3%, the teacher 93.3%, the first student 90.0%) and 98.7% of `exam-v1`. The router now uses it.
+
+The 1,000-request replay ran on 2026-12-22 in shadow mode: no errors, 98.5% of answers matched Gemini on every field, 1.3% rejected by the checker, $1.06. `student-v3` is on Hugging Face at `Avaya03/understudy-gst-invoice-2b`. The improve loop then ran once end to end on 80 wholesale-discount invoices (L18), a style the student had never seen. The safety switch tripped after 20 answers. `student-v4` got all 35 new tests right but fell to 93.3% on today's exam and 92.0% on `exam-v1`, because it copies the IRN on L11 again, so the gate turned it away and `student-v3` stays. That run lost its connection when the Mac slept, so collecting the results is now its own step: `improve --start-at collect`. Left in step 5: deploy.
+
+LangGraph and OpenTelemetry were approved on 2026-12-20. scikit-learn and Ollama's qwen3-embedding:0.6b were approved for step 3 on 2026-12-21.
+
 ## Demo page
 
-One page in `web/`, with no logins:
+Two pages in `web/`, with no logins. The console (`/console`) is read-only and shows the overview, agent traces, failure groups and models from one snapshot, `demo-data/demo/console.json`. The landing page:
 
-- **Try it:** pick a sample invoice or paste one. Show the student's JSON, a pass or fail for each field, latency and cost. For samples, show Gemini's cached answer beside it.
+- **Try it:** pick a sample invoice or paste one. Samples show the student's saved answer at once, and can be run live.
 - **Report card:** headline numbers and per-field accuracy from the latest run, as charts.
 - **Router:** shadow agreement and fallback rate from the last replay.
 
-API: `GET /api/report/latest`, `POST /api/try`, `GET /api/router/stats`. Pasted text runs only the student and the checker, never Gemini, so the public page can't spend credits. Rate-limit `/api/try` per IP.
+API: `GET /api/report/latest`, `POST /api/try`, `GET /api/router/stats`, `GET /api/console`. Pasted text runs only the student and the checker, never Gemini, so the public page can't spend credits. Rate-limit `/api/try` per IP.
 
 The look matches a funded developer-tool startup: a clean layout, one accent colour, light and dark mode, real numbers only, loading and empty states, and it works on mobile.
 

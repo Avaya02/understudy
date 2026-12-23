@@ -1,4 +1,4 @@
-"""Client for servers that speak the OpenAI chat API: Ollama, vLLM and the served student."""
+"""Client for servers that speak the OpenAI chat API: Ollama, vLLM, the student and the router."""
 
 import time
 from typing import Any
@@ -100,10 +100,16 @@ def parse_chat_response(
         raise ModelError(f"Unexpected response shape from the server: {body}") from error
     if not text:
         raise ModelError("The model returned no text. It may have run out of tokens.")
+    cost_usd = estimate_cost(settings, input_tokens, output_tokens)
+    # The Understudy router adds a block saying what it did, including the call's real cost.
+    routing = body.get("understudy")
+    if isinstance(routing, dict) and "cost_usd" in routing:
+        cost_usd = float(routing["cost_usd"])
     return ModelResponse(
         text=text,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         latency_ms=latency_ms,
-        cost_usd=estimate_cost(settings, input_tokens, output_tokens),
+        cost_usd=cost_usd,
+        answered_by=str(body.get("model", "")),
     )

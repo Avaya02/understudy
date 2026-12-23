@@ -5,6 +5,8 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 COUNT="${COUNT:-2000}"
 WORKERS="${WORKERS:-8}"
+# Where training writes, from understudy.toml: runs/student-v2, for example.
+OUTPUT_DIR="$(uv run python -c 'from understudy.config import load_config; print(load_config().training.output_dir)')"
 
 uv run understudy generate --count "$COUNT"
 uv run understudy teach --workers "$WORKERS" --yes
@@ -22,12 +24,12 @@ ollama stop qwen3.5:9b-q4_K_M || true
 ollama stop qwen3.5-2b-q8 || true
 .venv-train/bin/python -m understudy.train.lora
 
-GGUF="$(find runs/student -iname '*q8_0*.gguf' ! -iname '*mmproj*' -print -quit)"
+GGUF="$(find "$OUTPUT_DIR" -iname '*q8_0*.gguf' ! -iname '*mmproj*' -print -quit)"
 if [ -z "$GGUF" ]; then
-  GGUF="$(find runs/student -iname '*.gguf' ! -iname '*mmproj*' -print -quit)"
+  GGUF="$(find "$OUTPUT_DIR" -iname '*.gguf' ! -iname '*mmproj*' -print -quit)"
 fi
 if [ -z "$GGUF" ]; then
-  echo "Training finished, but no GGUF file was found under runs/student." >&2
+  echo "Training finished, but no GGUF file was found under $OUTPUT_DIR." >&2
   exit 1
 fi
 
@@ -45,6 +47,6 @@ uv run understudy eval --model student --workers "$WORKERS" --yes
 uv run understudy report
 
 # Everything the Mac needs for the demo, except the large model file.
-tar -czf results.tar.gz --exclude='runs/student/checkpoints' --exclude='runs/student/gguf*' \
+tar -czf results.tar.gz --exclude='runs/*/checkpoints' --exclude='runs/*/gguf*' \
   --exclude='*.gguf' data runs
 echo "Done. Download results.tar.gz and $GGUF to your Mac, then terminate the pod."
