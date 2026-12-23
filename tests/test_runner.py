@@ -1,9 +1,11 @@
 from pathlib import Path
 
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
+from understudy.jobs.gst_invoice.schema import Invoice
 from understudy.models.base import ModelError, ModelResponse
 from understudy.runner import run_model
-from understudy.schemas import Invoice, Trace
+from understudy.schemas import Trace
 from understudy.traces import read_jsonl
 
 
@@ -35,7 +37,9 @@ def test_runs_every_invoice_in_order_and_saves_traces(tmp_path: Path) -> None:
     invoices = generate_invoices(6, seed=1)
     path = tmp_path / "traces.jsonl"
 
-    traces, summary = run_model(AnswerKeyClient(invoices), "fake-id", invoices, path, workers=3)
+    traces, summary = run_model(
+        JOB, AnswerKeyClient(invoices), "fake-id", invoices, path, workers=3
+    )
 
     assert [trace.metadata["invoice_id"] for trace in traces] == [i.id for i in invoices]
     assert summary.new_calls == 6
@@ -46,10 +50,10 @@ def test_runs_every_invoice_in_order_and_saves_traces(tmp_path: Path) -> None:
 def test_second_run_uses_the_cache(tmp_path: Path) -> None:
     invoices = generate_invoices(4, seed=1)
     path = tmp_path / "traces.jsonl"
-    run_model(AnswerKeyClient(invoices), "fake-id", invoices, path)
+    run_model(JOB, AnswerKeyClient(invoices), "fake-id", invoices, path)
 
     client = AnswerKeyClient(invoices)
-    _, summary = run_model(client, "fake-id", invoices, path)
+    _, summary = run_model(JOB, client, "fake-id", invoices, path)
 
     assert client.calls == 0
     assert summary.cached == 4
@@ -61,7 +65,7 @@ def test_failed_calls_are_counted_and_not_cached(tmp_path: Path) -> None:
     path = tmp_path / "traces.jsonl"
     client = AnswerKeyClient(invoices, fail_ids={invoices[1].id})
 
-    traces, summary = run_model(client, "fake-id", invoices, path)
+    traces, summary = run_model(JOB, client, "fake-id", invoices, path)
 
     assert summary.errors == 1
     assert traces[1].output == ""

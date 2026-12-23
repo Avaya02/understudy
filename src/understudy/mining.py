@@ -11,31 +11,31 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import normalize
 
-from understudy.evaluate import parse_or_none
+from understudy.jobs.base import Job
 from understudy.models.base import ModelClient, ModelError
 from understudy.models.embeddings import EmbeddingClient
-from understudy.schemas import CheckedTrace, ClusterName, FailureCluster, Invoice
+from understudy.schemas import CheckedTrace, ClusterName, Example, FailureCluster
 
 INVOICE_CHARACTERS = 800
 VALUE_CHARACTERS = 200
 EXAMPLES_FOR_NAMER = 3
-NAMER_PROMPT = """You name groups of failed invoice extractions so engineers see what goes wrong.
+NAMER_PROMPT = """You name groups of failed model answers so engineers see what goes wrong.
 Reply with one JSON object and nothing else: {"name": "...", "description": "..."}
 - name: at most 8 words, the shared cause, e.g. "Invoice number copied with its # prefix".
-- description: one sentence on what goes wrong, and on which kind of invoice."""
+- description: one sentence on what goes wrong, and on which kind of input."""
 
 
-def failure_text(checked: CheckedTrace) -> str:
-    """What gets embedded: each failed field, its value and why, then the start of the invoice."""
-    extraction = parse_or_none(checked.trace.output)
+def failure_text(job: Job, checked: CheckedTrace) -> str:
+    """What gets embedded: each failed field, its value and why, then the start of the input."""
+    answer = job.parse_or_none(checked.trace.output)
     lines = []
     for result in checked.checks:
         if result.passed:
             continue
-        if extraction is None:
+        if answer is None:
             lines.append(f"{result.field}: the reply could not be read. {result.reason}")
         else:
-            value = json.dumps(getattr(extraction, result.field), default=str)[:VALUE_CHARACTERS]
+            value = json.dumps(getattr(answer, result.field), default=str)[:VALUE_CHARACTERS]
             lines.append(f"{result.field} = {value}: {result.reason}")
     invoice_start = checked.trace.input[:INVOICE_CHARACTERS]
     return "Failed checks:\n" + "\n".join(lines) + "\n\nInvoice:\n" + invoice_start
@@ -77,12 +77,12 @@ def failed_field_counts(members: list[CheckedTrace]) -> dict[str, int]:
     return dict(counts.most_common())
 
 
-def namer_prompt(members: list[CheckedTrace]) -> str:
+def namer_prompt(job: Job, members: list[CheckedTrace]) -> str:
     """The failed-field counts, then a few examples for the namer to read."""
     counts = ", ".join(f"{field} {count}" for field, count in failed_field_counts(members).items())
     parts = [f"{len(members)} rejected answers. Failed fields: {counts}."]
     for number, checked in enumerate(members[:EXAMPLES_FOR_NAMER], start=1):
-        parts.append(f"Example {number}:\n{failure_text(checked)}")
+        parts.append(f"Example {number}:\n{failure_text(job, checked)}")
     return "\n\n".join(parts)
 
 
@@ -107,9 +107,11 @@ def fallback_name(members: list[CheckedTrace]) -> ClusterName:
     )
 
 
-def name_cluster(namer: ModelClient, members: list[CheckedTrace]) -> tuple[ClusterName, float]:
+def name_cluster(
+    job: Job, namer: ModelClient, members: list[CheckedTrace]
+) -> tuple[ClusterName, float]:
     """Ask the namer for a name; return it and what the call cost. Raises ModelError."""
-    response = namer.complete(NAMER_PROMPT, namer_prompt(members))
+    response = namer.complete(NAMER_PROMPT, namer_prompt(job, members))
     return parse_cluster_name(response.text), response.cost_usd
 
 
@@ -119,9 +121,14 @@ def make_slug(position: int, name: str) -> str:
     return f"{position:02d}-{words[:40].rstrip('-')}"
 
 
-def eval_set(members: list[CheckedTrace], invoices_by_id: dict[str, Invoice]) -> list[Invoice]:
+def every_other(invoices: list[Example]) -> list[Example]:
+    """Half of the invoices, in id order, so the same half is picked every time."""
+    return sorted(invoices, key=lambda invoice: invoice.id)[::2]
+
+
+def eval_set(members: list[CheckedTrace], invoices_by_id: dict[str, Example]) -> list[Example]:
     """The cluster's invoices that have an answer key, once each. Eval needs the key to score."""
-    invoices: dict[str, Invoice] = {}
+    invoices: dict[str, Example] = {}
     for checked in members:
         invoice_id = checked.trace.metadata.get("invoice_id", "")
         if invoice_id in invoices_by_id:
@@ -134,7 +141,7 @@ class MinedCluster:
     """One named cluster and the invoices of its eval set."""
 
     cluster: FailureCluster
-    invoices: list[Invoice]
+    invoices: list[Example]
 
 
 @dataclass
@@ -147,25 +154,32 @@ class MiningResult:
 
 
 def mine_failures(
+    job: Job,
     failures: list[CheckedTrace],
     embedder: EmbeddingClient,
     namer: ModelClient | None,
     max_clusters: int,
-    invoices_by_id: dict[str, Invoice],
+    invoices_by_id: dict[str, Example],
+    split: bool = False,
 ) -> MiningResult:
-    """Cluster the rejected answers, then name each cluster and build its eval set."""
-    vectors = embedder.embed([failure_text(checked) for checked in failures])
+    """Cluster the rejected answers, then name each cluster and build its eval set.
+
+    With split, only half of a cluster becomes the eval set and the rest may be trained on.
+    """
+    vectors = embedder.embed([failure_text(job, checked) for checked in failures])
     groups = group_by_label(failures, choose_labels(vectors, max_clusters))
     result = MiningResult()
     for position, members in enumerate(groups, start=1):
         cluster_name = fallback_name(members)
         if namer is not None:
             try:
-                cluster_name, naming_cost = name_cluster(namer, members)
+                cluster_name, naming_cost = name_cluster(job, namer, members)
                 result.cost_usd += naming_cost
             except ModelError as error:
                 result.naming_errors.append(str(error).splitlines()[0])
         invoices = eval_set(members, invoices_by_id)
+        if split:
+            invoices = every_other(invoices)
         cluster = FailureCluster(
             slug=make_slug(position, cluster_name.name),
             name=cluster_name.name,

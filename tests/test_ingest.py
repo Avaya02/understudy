@@ -5,7 +5,8 @@ from pathlib import Path
 from understudy.agent.graph import PayablesAgent, build_graph, run_agent
 from understudy.agent.tracing import TracedClient, start_tracing
 from understudy.ingest import SpanRecord, ingest_spans
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.models.base import ModelError, ModelResponse
 from understudy.traces import read_jsonl
 
@@ -47,7 +48,7 @@ def write_spans(path: Path, fail: bool = False) -> list[SpanRecord]:
 
 def test_one_trace_per_model_call(tmp_path: Path) -> None:
     spans = write_spans(tmp_path / "spans.jsonl")
-    traces, summary = ingest_spans(spans)
+    traces, summary = ingest_spans(JOB, spans)
     assert len(traces) == 2
     assert summary.model_calls == 2
     # Each invoice: the agent's root, extract, chat, validate and approve.
@@ -55,13 +56,13 @@ def test_one_trace_per_model_call(tmp_path: Path) -> None:
 
 
 def test_trace_input_is_the_invoice_text_and_output_the_reply(tmp_path: Path) -> None:
-    traces, _ = ingest_spans(write_spans(tmp_path / "spans.jsonl"))
+    traces, _ = ingest_spans(JOB, write_spans(tmp_path / "spans.jsonl"))
     assert traces[0].input == INVOICES[0].text
     assert traces[0].output == INVOICES[0].answer.model_dump_json()
 
 
 def test_trace_keeps_who_answered_and_the_invoice_id(tmp_path: Path) -> None:
-    traces, _ = ingest_spans(write_spans(tmp_path / "spans.jsonl"))
+    traces, _ = ingest_spans(JOB, write_spans(tmp_path / "spans.jsonl"))
     assert traces[0].model == "student"
     assert traces[0].metadata["invoice_id"] == INVOICES[0].id
     assert traces[0].metadata["requested_model"] == "understudy-router"
@@ -69,7 +70,7 @@ def test_trace_keeps_who_answered_and_the_invoice_id(tmp_path: Path) -> None:
 
 
 def test_trace_numbers_come_from_the_span(tmp_path: Path) -> None:
-    traces, _ = ingest_spans(write_spans(tmp_path / "spans.jsonl"))
+    traces, _ = ingest_spans(JOB, write_spans(tmp_path / "spans.jsonl"))
     assert traces[0].input_tokens == 900
     assert traces[0].output_tokens == 300
     assert traces[0].cost_usd == 0.0
@@ -77,7 +78,7 @@ def test_trace_numbers_come_from_the_span(tmp_path: Path) -> None:
 
 
 def test_failed_calls_are_counted_not_ingested(tmp_path: Path) -> None:
-    traces, summary = ingest_spans(write_spans(tmp_path / "spans.jsonl", fail=True))
+    traces, summary = ingest_spans(JOB, write_spans(tmp_path / "spans.jsonl", fail=True))
     assert traces == []
     assert summary.failed_calls == 2
 
@@ -93,6 +94,6 @@ def test_chat_span_without_messages_is_skipped() -> None:
             "attributes": {"gen_ai.operation.name": "chat", "gen_ai.request.model": "m"},
         }
     )
-    traces, summary = ingest_spans([span])
+    traces, summary = ingest_spans(JOB, [span])
     assert traces == []
     assert summary.without_content == 1

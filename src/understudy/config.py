@@ -80,6 +80,8 @@ class RouterSettings(BaseModel):
     student: str = "student"
     big_model: str = "gemini"
     canary_share: float = Field(default=0.1, ge=0, le=1)
+    # The safety switch looks at this many of the student's latest answers.
+    safety_window: int = Field(default=20, ge=1)
 
 
 class DemoSettings(BaseModel):
@@ -123,6 +125,8 @@ class Config(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    # The package that holds the job: its answer shape, prompt, rules and examples.
+    job: str = "understudy.jobs.gst_invoice"
     models: dict[str, ModelSettings]
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
     training: TrainingSettings = Field(default_factory=TrainingSettings)

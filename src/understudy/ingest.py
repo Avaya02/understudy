@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from understudy.models.prompts import invoice_text_from_prompt
+from understudy.jobs.base import Job
 from understudy.schemas import Trace
 
 AttributeValue = str | bool | int | float | list[str] | list[bool] | list[int] | list[float]
@@ -67,7 +67,7 @@ def invoice_ids_by_trace(spans: list[SpanRecord]) -> dict[str, str]:
     return invoice_ids
 
 
-def span_to_trace(span: SpanRecord, invoice_id: str) -> Trace:
+def span_to_trace(job: Job, span: SpanRecord, invoice_id: str) -> Trace:
     """One model-call span becomes one Trace. The model is who answered, not who was asked."""
     attributes = span.attributes
     requested_model = str(attributes["gen_ai.request.model"])
@@ -83,7 +83,7 @@ def span_to_trace(span: SpanRecord, invoice_id: str) -> Trace:
         trace_id=span.context.span_id.removeprefix("0x"),
         created_at=span.start_time,
         model=str(attributes.get("gen_ai.response.model", requested_model)),
-        input=invoice_text_from_prompt(user_prompt),
+        input=job.input_text(user_prompt),
         output=message_text(str(attributes["gen_ai.output.messages"])),
         latency_ms=round((span.end_time - span.start_time).total_seconds() * 1000),
         input_tokens=int(attributes.get("gen_ai.usage.input_tokens", 0)),
@@ -93,7 +93,7 @@ def span_to_trace(span: SpanRecord, invoice_id: str) -> Trace:
     )
 
 
-def ingest_spans(spans: list[SpanRecord]) -> tuple[list[Trace], IngestSummary]:
+def ingest_spans(job: Job, spans: list[SpanRecord]) -> tuple[list[Trace], IngestSummary]:
     """Keep the successful model calls that recorded their messages, in the order they ran."""
     summary = IngestSummary(spans=len(spans))
     invoice_ids = invoice_ids_by_trace(spans)
@@ -110,6 +110,6 @@ def ingest_spans(spans: list[SpanRecord]) -> tuple[list[Trace], IngestSummary]:
             summary.without_content += 1
         else:
             invoice_id = invoice_ids.get(span.context.trace_id, "")
-            traces.append(span_to_trace(span, invoice_id))
+            traces.append(span_to_trace(job, span, invoice_id))
     traces.sort(key=lambda trace: trace.created_at)
     return traces, summary

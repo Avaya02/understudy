@@ -3,7 +3,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.router.replay import (
     Outcome,
     ReplayError,
@@ -69,7 +70,7 @@ def test_send_one_scores_the_served_answer() -> None:
         return httpx.Response(200, json=body)
 
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    outcome = send_one(http_client, "http://router/v1/chat/completions", "r9", INVOICE)
+    outcome = send_one(JOB, http_client, "http://router/v1/chat/completions", "r9", INVOICE)
     assert outcome.served_correct is True
     assert outcome.info.served_by == "student"
 

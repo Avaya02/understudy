@@ -5,16 +5,14 @@ from collections import Counter
 
 from rich.table import Table
 
-from understudy.checker import FIELDS
 from understudy.commands.shared import console, load_invoices, run_with_progress, stop
-from understudy.config import load_config
+from understudy.config import Config, load_config
 from understudy.curate import CurateError, curate
 from understudy.eval_sets import known_invoices, reserved_texts, training_invoices
 from understudy.evaluate import CheckTally, check_traces
-from understudy.invoices.generator import generate_invoices
-from understudy.invoices.layouts import LAYOUTS
+from understudy.jobs.base import load_job
 from understudy.paths import Source, checked_path, curated_dir, invoices_path, traces_path
-from understudy.schemas import CheckedTrace, Invoice, Trace
+from understudy.schemas import CheckedTrace, Example, Trace
 from understudy.traces import read_jsonl, write_jsonl
 
 
@@ -22,12 +20,15 @@ def generate_command(count: int = 200, seed: int = 0, layout: str = "", add: boo
     """Write synthetic invoices and their answer keys. --add keeps the ones already there."""
     started = time.perf_counter()
     config = load_config()
-    if layout and layout not in LAYOUTS:
-        stop(f"Unknown layout '{layout}'.", f"Known layouts: {', '.join(sorted(LAYOUTS))}")
+    job = load_job(config.job)
+    if job.generate is None:
+        stop(f"{config.job} has no example generator.", "Bring your own logs instead.")
+    if layout and layout not in job.layouts:
+        stop(f"Unknown layout '{layout}'.", f"Known layouts: {', '.join(job.layouts)}")
     path = invoices_path(config)
-    invoices = generate_invoices(count, seed, layout)
+    invoices = job.generate(count, seed, layout)
     if add:
-        invoices = add_to_existing(read_jsonl(path, Invoice), invoices, seed, layout)
+        invoices = add_to_existing(read_jsonl(path, job.example_model), invoices, seed, layout)
     write_jsonl(path, invoices)
     console.print(layouts_table(invoices, config.pipeline.heldout_layouts))
     console.print(
@@ -37,8 +38,8 @@ def generate_command(count: int = 200, seed: int = 0, layout: str = "", add: boo
 
 
 def add_to_existing(
-    existing: list[Invoice], new: list[Invoice], seed: int, layout: str
-) -> list[Invoice]:
+    existing: list[Example], new: list[Example], seed: int, layout: str
+) -> list[Example]:
     """Append the new invoices under ids that name their batch; a repeated batch adds nothing."""
     by_id = {invoice.id: invoice for invoice in existing}
     for index, invoice in enumerate(new):
@@ -47,7 +48,7 @@ def add_to_existing(
     return list(by_id.values())
 
 
-def layouts_table(invoices: list[Invoice], heldout: list[str]) -> Table:
+def layouts_table(invoices: list[Example], heldout: list[str]) -> Table:
     """How many invoices each layout has, and whether it is for training or the exam."""
     table = Table(title="Invoices by layout")
     table.add_column("Layout")
@@ -86,7 +87,7 @@ def check_command(model: str = "") -> None:
     if not traces:
         command = "ingest" if model_name == "agent" else f"teach --model {model_name}"
         stop(f"No traces for {model_name}.", f"Run: understudy {command}")
-    checked_traces, tally = check_traces(traces, known_invoices(config))
+    checked_traces, tally = check_traces(load_job(config.job), traces, known_invoices(config))
     path = checked_path(config, model_name)
     write_jsonl(path, checked_traces)
     console.print(checks_table(model_name, len(traces), tally))
@@ -98,13 +99,19 @@ def check_command(model: str = "") -> None:
     )
 
 
+def check_traces_of(config: Config, traces: list[Trace]) -> list[CheckedTrace]:
+    """Run the rules on some traces without printing or saving anything."""
+    checked, _ = check_traces(load_job(config.job), traces, {})
+    return checked
+
+
 def checks_table(model_name: str, total: int, tally: CheckTally) -> Table:
     """Per field, how often the checker passed it and how often it was really right."""
     table = Table(title=f"Checker results for {model_name}")
     table.add_column("Field")
     table.add_column("Checker pass", justify="right")
     table.add_column("Actually correct", justify="right")
-    for field_name in FIELDS:
+    for field_name in tally.checker_passes:
         checker_pass = f"{tally.checker_passes[field_name] / total:.0%}"
         correct = f"{tally.correct[field_name] / tally.graded:.0%}" if tally.graded else "-"
         table.add_row(field_name, checker_pass, correct)
@@ -141,7 +148,7 @@ def curate_command(model: str = "") -> None:
         stop(f"No checked traces for {model_name}.", "Run: understudy check")
     try:
         train, validation, summary = curate(
-            checked_traces, config, model_name, reserved_texts(config)
+            load_job(config.job), checked_traces, config, model_name, reserved_texts(config)
         )
     except CurateError as error:
         stop(str(error))

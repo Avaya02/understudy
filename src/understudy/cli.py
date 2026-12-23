@@ -10,6 +10,7 @@ from understudy.commands.data import (
     teach_command,
     train_command,
 )
+from understudy.commands.improve import improve_command
 from understudy.commands.mining import mine_command
 from understudy.commands.router import demo_export, replay_command, serve
 from understudy.commands.scoring import (
@@ -44,3 +45,4 @@ app.command("demo-export", rich_help_panel=SERVING)(demo_export)
 app.command("agent", rich_help_panel=LOOP)(agent_command)
 app.command("ingest", rich_help_panel=LOOP)(ingest_command)
 app.command("mine", rich_help_panel=LOOP)(mine_command)
+app.command("improve", rich_help_panel=LOOP)(improve_command)

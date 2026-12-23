@@ -14,10 +14,10 @@ from langgraph.graph.state import CompiledStateGraph
 from opentelemetry.trace import Tracer
 
 from understudy.agent.tracing import default_tracer
-from understudy.checker import check_extraction
+from understudy.jobs.gst_invoice.checker import check_extraction
+from understudy.jobs.gst_invoice.job import JOB
+from understudy.jobs.gst_invoice.schema import Extraction
 from understudy.models.base import ModelClient, ModelError, ModelResponse
-from understudy.models.prompts import build_system_prompt, build_user_prompt, parse_extraction
-from understudy.schemas import Extraction
 
 AGENT_NAME = "payables-agent"
 
@@ -54,10 +54,10 @@ class PayablesAgent:
     def extract(self, state: AgentState) -> AgentState:
         """Ask the model for the invoice's fields. A reply it cannot read is noted, not raised."""
         with self.tracer.start_as_current_span("extract") as span:
-            user_prompt = build_user_prompt(state["invoice_text"])
-            response = self.client.complete(build_system_prompt(), user_prompt)
+            user_prompt = JOB.user_prompt(state["invoice_text"])
+            response = self.client.complete(JOB.system_prompt(), user_prompt)
             try:
-                extraction = parse_extraction(response.text)
+                extraction = JOB.parse(response.text)
             except ModelError as error:
                 reason = str(error).splitlines()[0]
                 span.set_attribute("understudy.read_error", reason)

@@ -1,6 +1,7 @@
 import pytest
 
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.mining import (
     choose_labels,
     eval_set,
@@ -68,7 +69,7 @@ class BrokenNamer:
 
 
 def test_failure_text_holds_the_reasons_and_the_invoice_start() -> None:
-    text = failure_text(rejected(0, "invoice_number"))
+    text = failure_text(JOB, rejected(0, "invoice_number"))
     assert "invoice_number: the reply could not be read. invoice_number is wrong" in text
     assert "cgst" not in text.split("Invoice:")[0]
     assert INVOICES[0].text[:50] in text
@@ -78,7 +79,7 @@ def test_failure_text_shows_the_value_the_model_gave() -> None:
     checked = rejected(0, "invoice_number")
     answer = INVOICES[0].answer.model_copy(update={"invoice_number": "#GST-1"})
     trace = checked.trace.model_copy(update={"output": answer.model_dump_json()})
-    text = failure_text(checked.model_copy(update={"trace": trace}))
+    text = failure_text(JOB, checked.model_copy(update={"trace": trace}))
     assert 'invoice_number = "#GST-1": invoice_number is wrong' in text
 
 
@@ -100,14 +101,14 @@ def test_failed_field_counts_most_common_first() -> None:
 
 
 def test_namer_reply_is_parsed_and_costed() -> None:
-    cluster_name, cost = name_cluster(FakeNamer(), [rejected(0, "invoice_number")])
+    cluster_name, cost = name_cluster(JOB, FakeNamer(), [rejected(0, "invoice_number")])
     assert cluster_name.name == "Number prefix kept"
     assert cost == 0.001
 
 
 def test_namer_reply_without_json_raises() -> None:
     with pytest.raises(ModelError, match="no JSON"):
-        name_cluster(FakeNamer("no json here"), [rejected(0, "invoice_date")])
+        name_cluster(JOB, FakeNamer("no json here"), [rejected(0, "invoice_date")])
 
 
 def test_fallback_name_comes_from_the_top_field() -> None:
@@ -117,7 +118,7 @@ def test_fallback_name_comes_from_the_top_field() -> None:
 
 def test_broken_namer_is_reported_and_clusters_keep_a_fallback_name() -> None:
     failures = [rejected(0, "invoice_date")]
-    result = mine_failures(failures, FakeEmbedder(), BrokenNamer(), 4, {})
+    result = mine_failures(JOB, failures, FakeEmbedder(), BrokenNamer(), 4, {})
     assert result.clusters[0].cluster.name == "invoice_date failures"
     assert result.naming_errors == ["namer is down"]
 
@@ -142,7 +143,7 @@ def test_mine_failures_finds_the_two_groups_and_their_eval_sets() -> None:
     failures += [rejected(2, "invoice_number"), rejected(3, "invoice_date")]
     failures += [rejected(4, "invoice_date")]
     invoices_by_id = {invoice.id: invoice for invoice in INVOICES}
-    result = mine_failures(failures, FakeEmbedder(), FakeNamer(), 4, invoices_by_id)
+    result = mine_failures(JOB, failures, FakeEmbedder(), FakeNamer(), 4, invoices_by_id)
     clusters = [mined.cluster for mined in result.clusters]
     assert [cluster.answers for cluster in clusters] == [3, 2]
     assert clusters[0].failed_fields == {"invoice_number": 3}
@@ -152,3 +153,13 @@ def test_mine_failures_finds_the_two_groups_and_their_eval_sets() -> None:
     assert sum(clusters[0].layouts.values()) == 3
     assert result.cost_usd == 0.002
     assert result.naming_errors == []
+
+
+def test_split_keeps_half_of_each_cluster_for_training() -> None:
+    failures = [rejected(index, "invoice_number") for index in range(5)]
+    by_id = {invoice.id: invoice for invoice in INVOICES}
+    result = mine_failures(JOB, failures, FakeEmbedder(), None, 2, by_id, split=True)
+    kept = [invoice.id for mined in result.clusters for invoice in mined.invoices]
+    for mined in result.clusters:
+        assert len(mined.invoices) == (mined.cluster.answers + 1) // 2
+    assert len(kept) == len(set(kept))

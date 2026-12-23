@@ -7,8 +7,9 @@ from typer.testing import CliRunner
 from understudy.cli import app
 from understudy.commands.data import add_to_existing
 from understudy.config import load_config
-from understudy.invoices.generator import generate_invoices
-from understudy.schemas import Invoice, ModelScore
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.schema import Invoice
+from understudy.schemas import ModelScore
 from understudy.traces import read_jsonl
 
 REPO_ROOT = Path(__file__).parent.parent.parent

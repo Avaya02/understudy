@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.models.base import ModelError, ModelResponse
 from understudy.router.modes import Router, agreement, in_canary
 from understudy.router.schemas import Mode
@@ -34,7 +35,7 @@ def route(router: Router):
 
 
 def make_router(mode: Mode, student: FakeClient, big: FakeClient, share: float = 0.1) -> Router:
-    return Router(student=student, big=big, mode=mode, canary_share=share)
+    return Router(JOB, student=student, big=big, mode=mode, canary_share=share)
 
 
 def test_off_mode_calls_only_the_big_model() -> None:
@@ -115,5 +116,5 @@ def test_canary_mode_routes_by_hash() -> None:
 
 
 def test_agreement_is_none_when_big_answer_is_unusable() -> None:
-    assert agreement(GOOD_REPLY, "not json") is None
-    assert agreement(GOOD_REPLY, GOOD_REPLY) == 1.0
+    assert agreement(JOB, GOOD_REPLY, "not json") is None
+    assert agreement(JOB, GOOD_REPLY, GOOD_REPLY) == 1.0

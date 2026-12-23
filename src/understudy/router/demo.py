@@ -4,29 +4,31 @@ import shutil
 import time
 from pathlib import Path
 
-from understudy.checker import check_reply
-from understudy.evaluate import parse_or_none, score_fields
+from pydantic import BaseModel
+
+from understudy.jobs.base import Job
 from understudy.models.base import ModelResponse
 from understudy.report import load_latest_report, save_report
 from understudy.router.schemas import FieldResult, ModelAnswer, Sample
-from understudy.schemas import Extraction, Invoice, Trace
+from understudy.schemas import Example, Trace
 from understudy.traces import read_jsonl, write_jsonl
 
 SAMPLES_FILE = "samples.jsonl"
 
 
 def make_answer(
+    job: Job,
     label: str,
     model: str,
     response: ModelResponse,
     invoice_text: str,
-    expected: Extraction | None,
+    expected: BaseModel | None,
     cached: bool,
 ) -> ModelAnswer:
     """Run the checker on one answer, and mark each field right or wrong when the key is known."""
-    extraction = parse_or_none(response.text)
-    checks = check_reply(response.text, invoice_text)
-    correct = score_fields(extraction, expected) if expected else {}
+    extraction = job.parse_or_none(response.text)
+    checks = job.check_reply(response.text, invoice_text)
+    correct = job.score(extraction, expected) if expected else {}
     fields = [
         FieldResult(
             field=check.field,
@@ -40,7 +42,7 @@ def make_answer(
         label=label,
         model=model,
         output=response.text,
-        extraction=extraction,
+        extraction=extraction.model_dump(mode="json") if extraction else None,
         fields=fields,
         passed=all(check.passed for check in checks),
         latency_ms=response.latency_ms,
@@ -65,7 +67,7 @@ def latest_traces_by_invoice(path: Path) -> dict[str, Trace]:
 
 
 def build_samples(
-    invoices: list[Invoice], traces_dir: Path, models: dict[str, str]
+    job: Job, invoices: list[Example], traces_dir: Path, models: dict[str, str]
 ) -> list[Sample]:
     """Attach each compared model's saved answer to each sample invoice. models: name -> label."""
     traces_by_model = {
@@ -78,14 +80,14 @@ def build_samples(
             trace = traces_by_model[name].get(invoice.id)
             if trace is not None:
                 response = trace_to_response(trace)
-                answer = make_answer(label, name, response, invoice.text, invoice.answer, True)
+                answer = make_answer(job, label, name, response, invoice.text, invoice.answer, True)
                 saved_answers.append(answer)
         samples.append(
             Sample(
                 id=invoice.id,
                 layout_id=invoice.layout_id,
                 text=invoice.text,
-                answer=invoice.answer,
+                answer=invoice.answer.model_dump(mode="json"),
                 saved_answers=saved_answers,
             )
         )
@@ -106,6 +108,10 @@ def write_snapshot(samples: list[Sample], runs_dir: Path, snapshot_dir: Path) ->
         shutil.rmtree(snapshot_dir)
     written = [snapshot_dir / "demo" / SAMPLES_FILE]
     write_jsonl(written[0], samples)
+    console_file = runs_dir / "demo" / "console.json"
+    if console_file.exists():
+        written.append(snapshot_dir / "demo" / console_file.name)
+        shutil.copyfile(console_file, written[-1])
     report = load_latest_report(runs_dir)
     if report is not None:
         written.append(save_report(report, snapshot_dir))
@@ -116,6 +122,15 @@ def write_snapshot(samples: list[Sample], runs_dir: Path, snapshot_dir: Path) ->
         shutil.copyfile(replays[-1], target)
         written.append(target)
     return written
+
+
+def server_settings(toml_text: str, snapshot_dir: Path) -> str:
+    """understudy.toml for the public server: it reads the snapshot, and Ollama is a neighbour.
+
+    docker-compose.yml calls the Ollama container "ollama".
+    """
+    changed = toml_text.replace("http://localhost:11434", "http://ollama:11434")
+    return changed.replace('runs_dir = "runs"', f'runs_dir = "{snapshot_dir.as_posix()}"')
 
 
 class RateLimiter:

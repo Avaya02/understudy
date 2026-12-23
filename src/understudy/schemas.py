@@ -1,7 +1,6 @@
 """Data shapes that cross a file or network boundary, defined once with Pydantic."""
 
-from datetime import UTC, date, datetime
-from decimal import Decimal
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -24,40 +23,13 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class LineItem(StrictModel):
-    """One row of goods or services on an invoice."""
-
-    description: str
-    hsn_code: str  # a string, not a number: codes can start with 0
-    quantity: Decimal
-    unit_price: Decimal
-    gst_rate: Decimal = Field(description="GST rate as a percentage, e.g. 18 for 18%")
-    taxable_value: Decimal
-
-
-class Extraction(StrictModel):
-    """The fields pulled out of one GST invoice. Money is Decimal, never float."""
-
-    invoice_number: str
-    invoice_date: date
-    seller_gstin: str
-    buyer_gstin: str | None = Field(description="null when the invoice shows no buyer GSTIN")
-    place_of_supply: str = Field(description="Two-digit GST state code, e.g. 27 for Maharashtra")
-    line_items: list[LineItem]
-    taxable_total: Decimal
-    cgst: Decimal
-    sgst: Decimal
-    igst: Decimal
-    grand_total: Decimal
-
-
-class Invoice(StrictModel):
-    """A synthetic invoice: its text and the answer key the generator wrote."""
+class Example[Answer: BaseModel](StrictModel):
+    """One input with its answer key. Answer is the job's answer model, e.g. Extraction."""
 
     id: str
-    layout_id: str
+    layout_id: str  # the kind of input it is: here, which invoice layout
     text: str
-    answer: Extraction
+    answer: Answer
 
 
 class Trace(StrictModel):

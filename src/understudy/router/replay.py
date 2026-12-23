@@ -7,10 +7,9 @@ from pathlib import Path
 
 import httpx
 
-from understudy.evaluate import parse_or_none, score_fields
-from understudy.models.prompts import build_system_prompt, build_user_prompt
+from understudy.jobs.base import Job
 from understudy.router.schemas import ChatCompletion, RouterStats, RoutingInfo
-from understudy.schemas import Invoice
+from understudy.schemas import Example
 
 REPLAY_TIMEOUT_SECONDS = 300.0
 
@@ -27,25 +26,28 @@ class Outcome:
     served_correct: bool
 
 
-def send_one(http_client: httpx.Client, url: str, run_id: str, invoice: Invoice) -> Outcome:
+def send_one(
+    job: Job, http_client: httpx.Client, url: str, run_id: str, invoice: Example
+) -> Outcome:
     """Send one invoice to the router as an OpenAI chat request and score the answer it served."""
     payload = {
         "model": "understudy",
         "messages": [
-            {"role": "system", "content": build_system_prompt()},
-            {"role": "user", "content": build_user_prompt(invoice.text)},
+            {"role": "system", "content": job.system_prompt()},
+            {"role": "user", "content": job.user_prompt(invoice.text)},
         ],
     }
     response = http_client.post(url, json=payload, headers={"x-understudy-run": run_id})
     response.raise_for_status()
     completion = ChatCompletion.model_validate(response.json())
-    served = parse_or_none(completion.choices[0].message.content)
-    scores = score_fields(served, invoice.answer)
+    served = job.parse_or_none(completion.choices[0].message.content)
+    scores = job.score(served, invoice.answer)
     return Outcome(info=completion.understudy, served_correct=all(scores.values()))
 
 
 def replay(
-    invoices: list[Invoice],
+    job: Job,
+    invoices: list[Example],
     router_url: str,
     run_id: str,
     workers: int,
@@ -58,7 +60,8 @@ def replay(
     with httpx.Client(timeout=REPLAY_TIMEOUT_SECONDS) as http_client:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [
-                pool.submit(send_one, http_client, url, run_id, invoice) for invoice in invoices
+                pool.submit(send_one, job, http_client, url, run_id, invoice)
+                for invoice in invoices
             ]
             for future in as_completed(futures):
                 try:

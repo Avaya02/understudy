@@ -10,11 +10,11 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 COPY src ./src
-COPY understudy.deploy.toml ./
+# demo-data/ holds everything the demo serves, and its settings: understudy demo-export writes both.
 COPY demo-data ./demo-data
 RUN uv sync --locked --no-dev
 
-ENV UNDERSTUDY_CONFIG=understudy.deploy.toml
+ENV UNDERSTUDY_CONFIG=demo-data/understudy.toml
 EXPOSE 8000
 RUN useradd --create-home understudy && chown -R understudy /app
 USER understudy

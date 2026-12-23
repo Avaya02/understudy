@@ -4,8 +4,7 @@ import random
 from dataclasses import dataclass
 
 from understudy.config import Config
-from understudy.evaluate import parse_or_none
-from understudy.models.prompts import build_system_prompt, build_user_prompt
+from understudy.jobs.base import Job
 from understudy.schemas import ChatExample, ChatMessage, CheckedTrace
 
 
@@ -40,22 +39,23 @@ def check_teacher_allowed(config: Config, model_name: str) -> None:
         )
 
 
-def to_example(checked: CheckedTrace) -> ChatExample:
+def to_example(job: Job, checked: CheckedTrace) -> ChatExample:
     """Build one chat example; the answer is re-serialised so every target looks the same."""
-    extraction = parse_or_none(checked.trace.output)
-    if extraction is None:
+    answer = job.parse_or_none(checked.trace.output)
+    if answer is None:
         raise CurateError(f"Trace {checked.trace.trace_id} passed checks but does not parse.")
     return ChatExample(
         messages=[
-            ChatMessage(role="system", content=build_system_prompt()),
-            ChatMessage(role="user", content=build_user_prompt(checked.trace.input)),
-            ChatMessage(role="assistant", content=extraction.model_dump_json()),
+            ChatMessage(role="system", content=job.system_prompt()),
+            ChatMessage(role="user", content=job.user_prompt(checked.trace.input)),
+            ChatMessage(role="assistant", content=answer.model_dump_json()),
         ],
         metadata={key: checked.trace.metadata.get(key, "") for key in ["invoice_id", "layout_id"]},
     )
 
 
 def curate(
+    job: Job,
     checked_traces: list[CheckedTrace],
     config: Config,
     model_name: str,
@@ -82,7 +82,7 @@ def curate(
             summary.duplicates += 1
         else:
             seen_inputs.add(checked.trace.input)
-            examples.append(to_example(checked))
+            examples.append(to_example(job, checked))
     random.Random(seed).shuffle(examples)
     validation_count = round(len(examples) * config.pipeline.validation_share)
     validation, train = examples[:validation_count], examples[validation_count:]

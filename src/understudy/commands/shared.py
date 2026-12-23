@@ -7,12 +7,12 @@ from rich.console import Console
 from rich.progress import Progress
 
 from understudy.config import Config, ConfigError
+from understudy.jobs.base import load_job
 from understudy.models.base import ModelClient, estimate_cost
 from understudy.models.factory import build_client
-from understudy.models.prompts import build_system_prompt
 from understudy.paths import Source, invoices_path, traces_path
 from understudy.runner import run_model
-from understudy.schemas import Invoice, Trace
+from understudy.schemas import Example, Trace
 from understudy.traces import read_jsonl
 
 console = Console()
@@ -41,18 +41,18 @@ def client_or_stop(config: Config, model_name: str) -> ModelClient:
         stop(str(error))
 
 
-def load_invoices(config: Config, source: Source = Source.PIPELINE) -> list[Invoice]:
+def load_invoices(config: Config, source: Source = Source.PIPELINE) -> list[Example]:
     """Read the invoices from one source, or stop with a hint to make them."""
-    invoices = read_jsonl(invoices_path(config, source), Invoice)
+    invoices = read_jsonl(invoices_path(config, source), load_job(config.job).example_model)
     if not invoices:
         command = "agent --count 20" if source == Source.AGENT else "generate --count 200"
         stop("No invoices yet.", f"Run: understudy {command}")
     return invoices
 
 
-def estimate_run_cost(config: Config, model_name: str, invoices: list[Invoice]) -> float:
+def estimate_run_cost(config: Config, model_name: str, invoices: list[Example]) -> float:
     """A rough upper estimate of what a run will cost, before any call is made."""
-    characters = len(build_system_prompt()) * len(invoices)
+    characters = len(load_job(config.job).system_prompt()) * len(invoices)
     characters += sum(len(invoice.text) for invoice in invoices)
     input_tokens = characters // CHARACTERS_PER_TOKEN
     output_tokens = EXPECTED_OUTPUT_TOKENS * len(invoices)
@@ -60,7 +60,7 @@ def estimate_run_cost(config: Config, model_name: str, invoices: list[Invoice]) 
 
 
 def run_with_progress(
-    config: Config, model_name: str, invoices: list[Invoice], workers: int, yes: bool
+    config: Config, model_name: str, invoices: list[Example], workers: int, yes: bool
 ) -> list[Trace]:
     """Confirm the cost if needed, run the model with a progress bar, print a summary."""
     client = client_or_stop(config, model_name)
@@ -70,6 +70,7 @@ def run_with_progress(
     with Progress(console=console) as progress:
         task = progress.add_task(f"{model_name} on {len(invoices)} invoices", total=len(invoices))
         traces, summary = run_model(
+            load_job(config.job),
             client,
             model_id,
             invoices,

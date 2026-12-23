@@ -9,6 +9,7 @@ from rich.table import Table
 from understudy.commands.shared import console, load_invoices, run_with_progress, stop
 from understudy.config import Config, load_config
 from understudy.eval_sets import (
+    EXAM_NAME,
     EvalSetError,
     eval_set_names,
     exam_invoices,
@@ -18,6 +19,7 @@ from understudy.eval_sets import (
 )
 from understudy.evaluate import score_model
 from understudy.gate import ScorePair, gate_verdict
+from understudy.jobs.base import load_job
 from understudy.paths import (
     Source,
     agent_score_path,
@@ -35,10 +37,8 @@ from understudy.report import (
     save_report,
     summary_table,
 )
-from understudy.schemas import GoLiveVerdict, Invoice, ModelScore, Trace
+from understudy.schemas import Example, GateVerdict, GoLiveVerdict, ModelScore, Trace
 from understudy.traces import read_jsonl
-
-EXAM_NAME = "held-out exam"
 
 
 def eval_command(
@@ -58,14 +58,14 @@ def eval_command(
     elif source == Source.AGENT:
         invoices = load_invoices(config, source)[: limit or None]
         traces = run_with_progress(config, model, invoices, workers, yes)
-        save_score(agent_score_path(config, model), model, traces, invoices)
+        save_score(config, agent_score_path(config, model), model, traces, invoices)
     else:
         count = limit or config.pipeline.eval_count
         invoices = exam_invoices(load_invoices(config), config.pipeline.heldout_layouts, count)
         traces = run_with_progress(config, model, invoices, workers, yes)
         # A --limit run is only a trial, so it must not replace the full exam's score.
         path = None if limit else exam_score_path(config, model)
-        save_score(path, model, traces, invoices)
+        save_score(config, path, model, traces, invoices)
 
 
 def score_served_answers(config: Config) -> None:
@@ -76,7 +76,7 @@ def score_served_answers(config: Config) -> None:
     graded = [trace for trace in traces if trace.metadata.get("invoice_id") in invoice_ids]
     if not graded:
         stop("No agent traces to score.", "Run: understudy ingest")
-    save_score(agent_score_path(config, "agent"), "agent", graded, invoices)
+    save_score(config, agent_score_path(config, "agent"), "agent", graded, invoices)
 
 
 def score_eval_sets(config: Config, model: str, eval_set: str, workers: int, yes: bool) -> None:
@@ -94,17 +94,19 @@ def score_eval_sets(config: Config, model: str, eval_set: str, workers: int, yes
             stop(str(error))
         traces = run_with_progress(config, model, invoices, workers, yes)
         path = eval_set_score_path(config, name, model)
-        score = save_score(path, model, traces, invoices)
+        score = save_score(config, path, model, traces, invoices)
         shares = [score.overall_accuracy, score.fully_correct_rate, score.checker_pass_rate]
         table.add_row(name, str(score.invoices_scored), *[f"{share:.1%}" for share in shares])
     console.print(table)
 
 
 def save_score(
-    path: Path | None, model: str, traces: list[Trace], invoices: list[Invoice]
+    config: Config, path: Path | None, model: str, traces: list[Trace], invoices: list[Example]
 ) -> ModelScore:
     """Grade the answers against the answer keys, save the score and print it in one line."""
-    score = score_model(model, traces, {invoice.id: invoice for invoice in invoices})
+    score = score_model(
+        load_job(config.job), model, traces, {invoice.id: invoice for invoice in invoices}
+    )
     if path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(score.model_dump_json(indent=2), encoding="utf-8")
@@ -178,7 +180,11 @@ def gate_command(
     candidate: Annotated[str, typer.Option(help="The newly trained student's model name")],
 ) -> None:
     """Decide whether a new student may replace the current one. Uses saved scores only."""
-    config = load_config()
+    decide(load_config(), candidate)
+
+
+def decide(config: Config, candidate: str) -> GateVerdict:
+    """Compare the two students on every set, save the verdict and print it."""
     current = config.router.student
     pairs = [score_pair(config, EXAM_NAME, current, candidate)]
     for name in eval_set_names(config):
@@ -194,6 +200,7 @@ def gate_command(
     else:
         advice = f"Not passed. The router keeps using {current}."
     console.print(f"{advice} Wrote {path}, cost $0.")
+    return verdict
 
 
 def score_pair(config: Config, set_name: str, current: str, candidate: str) -> ScorePair:

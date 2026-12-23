@@ -19,13 +19,16 @@ export function TryIt() {
   const sample = list.length > 0 ? list[index % list.length] : null;
   const result = sample ? (results[sample.id] ?? null) : null;
 
+  // The first run shows the saved answer at once. After that, a run is live.
+  const live = result !== null;
+
   async function run() {
     if (!sample || running) return;
     setRunning(true);
     setStartedAt(Date.now());
     setError(null);
     try {
-      const data = await fetchJson<TryResult>("/api/try", { sample_id: sample.id });
+      const data = await fetchJson<TryResult>("/api/try", { sample_id: sample.id, live });
       if (data) setResults((previous) => ({ ...previous, [sample.id]: data }));
     } catch (caught) {
       setError(apiErrorMessage(caught as Error));
@@ -80,7 +83,7 @@ export function TryIt() {
             disabled={!sample || running}
             className="self-start rounded-full bg-text px-6 py-3 text-[15px] font-medium text-bg transition-opacity hover:opacity-85 disabled:opacity-40"
           >
-            {running ? "Reading…" : result ? "Run it again" : "Run the 2B model"}
+            {running ? "Reading…" : result ? "Run it live now" : "Run the 2B model"}
           </button>
         </div>
       </div>
@@ -103,7 +106,7 @@ function Verdict({
   if (running) {
     return (
       <p className="text-[16px] leading-7 text-text/70">
-        The 2B model is reading the invoice on a laptop CPU… {seconds(elapsedMs)}
+        The 2B model is reading the invoice on a small server with no GPU, so give it a minute or so… {seconds(elapsedMs)}
       </p>
     );
   }
@@ -126,7 +129,9 @@ function Verdict({
       </p>
       <p className="mt-3 text-[16px] leading-7 text-text/65">
         {student.passed
-          ? `Every field passed the checker, so the small model's answer is served. It took ${seconds(student.latency_ms)} and cost nothing.`
+          ? `Every field passed the checker, so the small model's answer is served. ${
+              student.cached ? "This answer is saved from its exam. Run it live to watch it work." : `It took ${seconds(student.latency_ms)}, live.`
+            }`
           : `The checker caught a problem in ${flagged.map((field) => FIELD_NAMES[field.field]).join(", ")}: ${flagged[0]?.reason ?? "invalid answer"}. So the router hands this one to the big model instead.`}
         {missed.length > 0 && ` The answer key shows ${FIELD_NAMES[missed[0].field]} is wrong; the checker missed it.`}
       </p>

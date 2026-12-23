@@ -1,9 +1,9 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { HeroBackdrop } from "@/components/HeroBackdrop";
-import { CheckIcon, FallbackIcon, GitHubIcon, LogoIcon, StudentIcon } from "@/components/Icons";
+import { CheckIcon, FallbackIcon, StudentIcon } from "@/components/Icons";
+import { REPO_URL, SiteHeader } from "@/components/SiteHeader";
 import { TryIt } from "@/components/TryIt";
-
-const REPO_URL = "https://github.com/Avaya02/understudy";
 
 const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
   {
@@ -23,34 +23,17 @@ const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
   },
 ];
 
+const LOOP = [
+  { title: "Find", text: "Rejected answers are grouped by what went wrong. Half of each group is locked away as a test." },
+  { title: "Retrain", text: "The teacher answers the other half, and a new student trains on what passes the checker." },
+  { title: "Gate", text: "The new student must beat the old one on every test ever made, or it is turned away." },
+  { title: "Propose", text: "A pull request shows the scores. Merging it is what puts the new student in charge." },
+];
+
 export default function Home() {
   return (
     <div className="flex min-h-full flex-col">
-      <header className="flex h-20 items-center justify-between px-5 sm:px-8">
-        <a href="#" className="flex items-center gap-3 text-text">
-          <LogoIcon />
-          <span className="text-[19px] font-medium tracking-tight">Understudy</span>
-        </a>
-        <div className="flex items-center gap-3">
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Understudy on GitHub"
-            className="grid size-10 place-items-center rounded-full border border-white/10 text-text/80 transition-colors hover:border-white/25 hover:text-text"
-          >
-            <GitHubIcon />
-          </a>
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-full bg-text px-5 py-2.5 text-[15px] font-medium text-bg transition-opacity hover:opacity-85"
-          >
-            Get started
-          </a>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="flex-1">
         <section className="relative mx-2 flex min-h-[calc(100svh-5.5rem)] items-center justify-center overflow-hidden rounded-[28px] px-6 py-24 sm:mx-3">
@@ -93,6 +76,34 @@ export default function Home() {
           </p>
           <div className="mt-10">
             <TryIt />
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-5 pt-32 sm:px-8">
+          <div className="grid gap-12 md:grid-cols-2 md:gap-16">
+            <div>
+              <h2 className="text-[34px] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[44px]">
+                Every mistake becomes a test
+              </h2>
+              <p className="mt-4 max-w-md text-[17px] leading-7 text-pretty text-text/55">
+                One command turns the answers the checker rejected into a better model. A person still makes the final
+                call.
+              </p>
+              <Link
+                href="/console"
+                className="mt-8 inline-block rounded-full border border-white/15 px-6 py-3 text-[15px] font-medium transition-colors hover:border-white/35"
+              >
+                Open the console
+              </Link>
+            </div>
+            <ol className="divide-y divide-white/10 border-y border-white/10">
+              {LOOP.map((step) => (
+                <li key={step.title} className="py-5">
+                  <h3 className="text-[17px] font-medium">{step.title}</h3>
+                  <p className="mt-1.5 text-[16px] leading-7 text-pretty text-text/55">{step.text}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
       </main>

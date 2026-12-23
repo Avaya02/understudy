@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
+from understudy.jobs.base import Job
 from understudy.models.base import ModelClient, ModelError
-from understudy.models.prompts import build_system_prompt, build_user_prompt
-from understudy.schemas import Invoice, Trace
+from understudy.schemas import Example, Trace
 from understudy.traces import append_jsonl, input_hash, read_jsonl
 
 
@@ -23,12 +23,11 @@ class RunSummary:
     seconds: float = 0.0
 
 
-def call_model(client: ModelClient, system_prompt: str, invoice: Invoice, key: str) -> Trace:
+def call_model(job: Job, client: ModelClient, invoice: Example, key: str) -> Trace:
     """Make one call and turn it into a trace. A failed call becomes a trace with no output."""
-    user_prompt = build_user_prompt(invoice.text)
     metadata = {"invoice_id": invoice.id, "layout_id": invoice.layout_id, "input_hash": key}
     try:
-        response = client.complete(system_prompt, user_prompt)
+        response = client.complete(job.system_prompt(), job.user_prompt(invoice.text))
     except ModelError as error:
         metadata["error"] = str(error)
         return Trace(
@@ -54,9 +53,10 @@ def call_model(client: ModelClient, system_prompt: str, invoice: Invoice, key: s
 
 
 def run_model(
+    job: Job,
     client: ModelClient,
     model_id: str,
-    invoices: list[Invoice],
+    invoices: list[Example],
     traces_path: Path,
     workers: int = 1,
     on_progress: Callable[[], None] | None = None,
@@ -64,12 +64,12 @@ def run_model(
     """Return one trace per invoice, in order. New answers are appended to traces_path."""
     started = time.perf_counter()
     summary = RunSummary()
-    system_prompt = build_system_prompt()
+    system_prompt = job.system_prompt()
     cache = {trace.metadata.get("input_hash"): trace for trace in read_jsonl(traces_path, Trace)}
     traces_by_invoice: dict[str, Trace] = {}
     to_call = []
     for invoice in invoices:
-        key = input_hash(model_id, system_prompt, build_user_prompt(invoice.text))
+        key = input_hash(model_id, system_prompt, job.user_prompt(invoice.text))
         if key in cache:
             traces_by_invoice[invoice.id] = cache[key]
             summary.cached += 1
@@ -78,9 +78,7 @@ def run_model(
         else:
             to_call.append((invoice, key))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(call_model, client, system_prompt, invoice, key) for invoice, key in to_call
-        ]
+        futures = [pool.submit(call_model, job, client, invoice, key) for invoice, key in to_call]
         for future in as_completed(futures):
             trace = future.result()
             traces_by_invoice[trace.metadata["invoice_id"]] = trace

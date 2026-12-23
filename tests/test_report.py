@@ -2,7 +2,8 @@ from pathlib import Path
 
 from understudy.config import GoLiveSettings
 from understudy.evaluate import score_model
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.report import (
     build_report,
     cost_per_thousand,
@@ -62,7 +63,7 @@ def test_score_model_counts_right_and_wrong_answers() -> None:
                 metadata={"invoice_id": invoice.id},
             )
         )
-    score = score_model("fake", traces, {invoice.id: invoice for invoice in invoices})
+    score = score_model(JOB, "fake", traces, {invoice.id: invoice for invoice in invoices})
     assert score.fully_correct_rate == 0.75
     assert score.overall_accuracy == 0.75
     assert score.checker_pass_rate == 0.75
@@ -82,7 +83,7 @@ def test_checker_precision_is_zero_when_nothing_passes() -> None:
         cost_usd=0.0,
         metadata={"invoice_id": invoice.id},
     )
-    assert score_model("fake", [trace], {invoice.id: invoice}).checker_precision == 0.0
+    assert score_model(JOB, "fake", [trace], {invoice.id: invoice}).checker_precision == 0.0
 
 
 def test_go_live_verdict_needs_every_line_to_pass() -> None:

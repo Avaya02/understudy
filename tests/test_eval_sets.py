@@ -13,8 +13,8 @@ from understudy.eval_sets import (
     reserved_texts,
     training_invoices,
 )
-from understudy.invoices.generator import generate_invoices
-from understudy.invoices.layouts import LAYOUTS
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.layouts import LAYOUTS
 from understudy.paths import evals_dir, invoices_path
 from understudy.traces import write_jsonl
 

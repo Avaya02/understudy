@@ -16,27 +16,34 @@ from understudy.commands.router import estimate_replay_cost
 from understudy.commands.shared import client_or_stop, confirm_cost, console, stop
 from understudy.config import Config, load_config
 from understudy.ingest import SpanRecord, ingest_spans
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.base import load_job
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
+from understudy.jobs.gst_invoice.schema import Invoice
 from understudy.models.base import ModelClient, ModelError
 from understudy.paths import Source, invoices_path, spans_path, traces_path
-from understudy.schemas import Invoice
 from understudy.traces import read_jsonl, write_jsonl
 
 # A seed no other command uses, so the agent sees invoices it was never trained or scored on.
 AGENT_SEED = 2
 
 
-def agent_command(count: int = 20, model: str = "", yes: bool = False) -> None:
-    """Run the accounts-payable agent on fresh synthetic invoices and show what it decided."""
+def agent_command(count: int = 20, model: str = "", layout: str = "", yes: bool = False) -> None:
+    """Run the accounts-payable agent on fresh synthetic invoices and show what it decided.
+
+    --layout sends invoices of one style only, like a new supplier would.
+    """
     started = time.perf_counter()
     config = load_config()
+    if layout and layout not in JOB.layouts:
+        stop(f"Unknown layout '{layout}'.", f"Known layouts: {', '.join(JOB.layouts)}")
     model_name = model or config.agent.model
     confirm_cost(worst_case_cost(config, model_name, count), yes)
     provider = start_tracing(spans_path(config))
     tracer = provider.get_tracer(TRACER_NAME)
     client = traced_client(config, model_name, tracer)
     graph = build_graph(PayablesAgent(client, config.agent.approval_limit, tracer=tracer))
-    invoices = agent_invoices(count)
+    invoices = agent_invoices(count, layout)
     save_agent_invoices(config, invoices)
     try:
         results = run_all(graph, invoices, model_name, tracer)
@@ -58,10 +65,10 @@ def traced_client(config: Config, model_name: str, tracer: Tracer) -> ModelClien
     return TracedClient(client, tracer, settings.model_id, provider_name)
 
 
-def agent_invoices(count: int) -> list[Invoice]:
+def agent_invoices(count: int, layout: str = "") -> list[Invoice]:
     """Fresh synthetic invoices, with ids made from their text so an id never changes meaning."""
     invoices = []
-    for invoice in generate_invoices(count, seed=AGENT_SEED):
+    for invoice in generate_invoices(count, AGENT_SEED, layout):
         fingerprint = hashlib.sha256(invoice.text.encode("utf-8")).hexdigest()[:8]
         invoices.append(invoice.model_copy(update={"id": f"agent-{fingerprint}"}))
     return invoices
@@ -147,7 +154,7 @@ def ingest_command() -> None:
     spans = read_jsonl(spans_path(config), SpanRecord)
     if not spans:
         stop(f"No spans in {spans_path(config)}.", "Run: understudy agent")
-    traces, summary = ingest_spans(spans)
+    traces, summary = ingest_spans(load_job(config.job), spans)
     write_jsonl(traces_path(config, "agent"), traces)
     answered = Counter(trace.model for trace in traces)
     by_model = ", ".join(f"{name} {count}" for name, count in answered.most_common())

@@ -1,0 +1,261 @@
+{
+  "run_id": "20261223-031741",
+  "created_at": "2026-12-23T03:17:41.460162Z",
+  "scores": [
+    {
+      "model": "regex",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.506060606060606,
+      "field_accuracy": {
+        "invoice_number": 0.0,
+        "invoice_date": 0.6666666666666666,
+        "seller_gstin": 0.7,
+        "buyer_gstin": 0.7,
+        "place_of_supply": 0.6533333333333333,
+        "line_items": 0.0,
+        "taxable_total": 0.3333333333333333,
+        "cgst": 0.8466666666666667,
+        "sgst": 0.8466666666666667,
+        "igst": 0.82,
+        "grand_total": 0.0
+      },
+      "mean_latency_ms": 0.0,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.0,
+      "checker_pass_rate": 0.0,
+      "checker_precision": 0.0,
+      "layout_accuracy": {
+        "L10": 0.0,
+        "L11": 0.0,
+        "L13": 0.0
+      }
+    },
+    {
+      "model": "qwen-2b",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.953939393939394,
+      "field_accuracy": {
+        "invoice_number": 0.9933333333333333,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 0.92,
+        "place_of_supply": 1.0,
+        "line_items": 0.8066666666666666,
+        "taxable_total": 0.9466666666666667,
+        "cgst": 0.84,
+        "sgst": 0.9866666666666667,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 5892.506666666667,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.6,
+      "checker_pass_rate": 0.6,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.5,
+        "L11": 0.88,
+        "L13": 0.42
+      }
+    },
+    {
+      "model": "student-v2",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.9890909090909091,
+      "field_accuracy": {
+        "invoice_number": 0.94,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 0.9866666666666667,
+        "place_of_supply": 1.0,
+        "line_items": 0.9533333333333334,
+        "taxable_total": 1.0,
+        "cgst": 1.0,
+        "sgst": 1.0,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 3073.2466666666664,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.88,
+      "checker_pass_rate": 0.88,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.9,
+        "L11": 0.82,
+        "L13": 0.92
+      }
+    },
+    {
+      "model": "student",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.990909090909091,
+      "field_accuracy": {
+        "invoice_number": 0.9666666666666667,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 0.98,
+        "place_of_supply": 1.0,
+        "line_items": 0.9533333333333334,
+        "taxable_total": 1.0,
+        "cgst": 1.0,
+        "sgst": 1.0,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 4852.066666666667,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.9,
+      "checker_pass_rate": 0.9,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.88,
+        "L11": 0.9,
+        "L13": 0.92
+      }
+    },
+    {
+      "model": "gemini",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.9933333333333333,
+      "field_accuracy": {
+        "invoice_number": 0.9933333333333333,
+        "invoice_date": 0.9933333333333333,
+        "seller_gstin": 0.9933333333333333,
+        "buyer_gstin": 0.9933333333333333,
+        "place_of_supply": 0.9933333333333333,
+        "line_items": 0.9933333333333333,
+        "taxable_total": 0.9933333333333333,
+        "cgst": 0.9933333333333333,
+        "sgst": 0.9933333333333333,
+        "igst": 0.9933333333333333,
+        "grand_total": 0.9933333333333333
+      },
+      "mean_latency_ms": 1445.4733333333334,
+      "cost_usd": 0.16181775,
+      "fully_correct_rate": 0.9933333333333333,
+      "checker_pass_rate": 0.9933333333333333,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.98,
+        "L11": 1.0,
+        "L13": 1.0
+      }
+    },
+    {
+      "model": "qwen-9b",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.993939393939394,
+      "field_accuracy": {
+        "invoice_number": 1.0,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 1.0,
+        "place_of_supply": 0.9866666666666667,
+        "line_items": 0.9466666666666667,
+        "taxable_total": 1.0,
+        "cgst": 1.0,
+        "sgst": 1.0,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 7787.14,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.9333333333333333,
+      "checker_pass_rate": 0.9333333333333333,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.94,
+        "L11": 0.96,
+        "L13": 0.9
+      }
+    },
+    {
+      "model": "student-v4",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.993939393939394,
+      "field_accuracy": {
+        "invoice_number": 0.9466666666666667,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 0.9866666666666667,
+        "place_of_supply": 1.0,
+        "line_items": 1.0,
+        "taxable_total": 1.0,
+        "cgst": 1.0,
+        "sgst": 1.0,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 3707.5933333333332,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.9333333333333333,
+      "checker_pass_rate": 0.9333333333333333,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 0.96,
+        "L11": 0.84,
+        "L13": 1.0
+      }
+    },
+    {
+      "model": "student-v3",
+      "invoices_scored": 150,
+      "overall_accuracy": 0.9993939393939395,
+      "field_accuracy": {
+        "invoice_number": 0.9933333333333333,
+        "invoice_date": 1.0,
+        "seller_gstin": 1.0,
+        "buyer_gstin": 1.0,
+        "place_of_supply": 1.0,
+        "line_items": 1.0,
+        "taxable_total": 1.0,
+        "cgst": 1.0,
+        "sgst": 1.0,
+        "igst": 1.0,
+        "grand_total": 1.0
+      },
+      "mean_latency_ms": 3723.1133333333332,
+      "cost_usd": 0.0,
+      "fully_correct_rate": 0.9933333333333333,
+      "checker_pass_rate": 0.9933333333333333,
+      "checker_precision": 1.0,
+      "layout_accuracy": {
+        "L10": 1.0,
+        "L11": 0.98,
+        "L13": 1.0
+      }
+    }
+  ],
+  "total_cost_usd": 0.16181775,
+  "go_live": {
+    "model": "student-v3",
+    "checks": [
+      {
+        "name": "Checker pass rate",
+        "value": 0.9933333333333333,
+        "minimum": 0.75,
+        "passed": true
+      },
+      {
+        "name": "Checker precision",
+        "value": 1.0,
+        "minimum": 0.95,
+        "passed": true
+      },
+      {
+        "name": "Checker pass rate, frozen/exam-v1",
+        "value": 0.9933333333333333,
+        "minimum": 0.75,
+        "passed": true
+      },
+      {
+        "name": "Checker precision, frozen/exam-v1",
+        "value": 0.9932885906040269,
+        "minimum": 0.95,
+        "passed": true
+      }
+    ],
+    "passed": true
+  }
+}

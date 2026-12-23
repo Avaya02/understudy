@@ -1,6 +1,9 @@
 # Understudy settings. Code looks models up by these short names, never by id.
 # Prices are USD per million tokens; local models cost nothing per call.
 
+# The job this kit is trained for. Another job is another folder like this one.
+job = "understudy.jobs.gst_invoice"
+
 [models.qwen-2b]
 label = "Student before training (Qwen3.5-2B)"
 provider = "openai_compat"
@@ -41,6 +44,14 @@ base_url = "http://localhost:11434/v1"
 label = "Student, second retrain"
 provider = "openai_compat"
 model_id = "understudy-student-v3"
+base_url = "http://localhost:11434/v1"
+
+# The fourth student, trained by understudy improve to read wholesale discounts. It learned them
+# but copied the IRN on L11 again, so the gate turned it away.
+[models.student-v4]
+label = "Student, trained by improve"
+provider = "openai_compat"
+model_id = "understudy-student-v4"
 base_url = "http://localhost:11434/v1"
 
 # The router itself, so a client such as the example agent can call it like any model.
@@ -102,6 +113,9 @@ student = "student-v3"
 big_model = "gemini"
 # Share of requests the student answers first in canary mode.
 canary_share = 0.1
+# Safety switch: if fewer of the student's last 20 answers pass the checker than the go-live
+# bar's min_checker_pass_rate, the big model answers everything until a person clears it.
+safety_window = 20
 
 [agent]
 # The model the example agent's extract step calls. "router" goes through understudy serve.

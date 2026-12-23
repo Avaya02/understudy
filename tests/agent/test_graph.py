@@ -14,9 +14,9 @@ from understudy.agent.graph import (
     run_agent,
 )
 from understudy.agent.tracing import TracedClient
-from understudy.invoices.generator import generate_invoices
+from understudy.jobs.gst_invoice.generator import generate_invoices
+from understudy.jobs.gst_invoice.job import JOB
 from understudy.models.base import ModelError, ModelResponse
-from understudy.models.prompts import build_user_prompt
 
 INVOICE = generate_invoices(1, seed=3)[0]
 GOOD_REPLY = INVOICE.answer.model_dump_json()
@@ -61,7 +61,7 @@ def test_correct_reply_is_approved() -> None:
 def test_asks_the_model_with_the_prompt_the_student_was_trained_on() -> None:
     client = FakeClient()
     run_agent(build_graph(make_agent(client)), INVOICE.text)
-    assert client.user_prompts == [build_user_prompt(INVOICE.text)]
+    assert client.user_prompts == [JOB.user_prompt(INVOICE.text)]
 
 
 def test_field_the_checker_rejects_goes_to_review() -> None:

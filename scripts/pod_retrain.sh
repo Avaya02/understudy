@@ -14,11 +14,16 @@ fi
 
 # Cached answers are reused, so only invoices the teacher has never seen are paid for.
 uv run understudy teach --workers "$WORKERS" --yes
+if [ -f data/agent/invoices.jsonl ]; then
+  uv run understudy teach --source agent --workers "$WORKERS" --yes
+fi
 uv run understudy check
 uv run understudy curate
 for model in qwen-9b qwen-2b; do
   uv run understudy eval --model "$model" --workers "$WORKERS" --yes
 done
+# Can the teacher itself do the invoices the student failed? Its scores say so.
+uv run understudy eval --model qwen-9b --set all --workers "$WORKERS" --yes
 
 # Free the GPU from both Ollama models before training.
 ollama stop qwen3.5:9b-q4_K_M || true
