@@ -2,6 +2,8 @@
 
 **Train a small model to take over one job from a big one, prove it is good enough, and switch traffic over safely.**
 
+**[Live demo](https://understudy.avayasharma.com)** · [Console](https://understudy.avayasharma.com/console) · [Model](https://huggingface.co/Avaya03/understudy-gst-invoice-2b)
+
 ![The demo: the small model reads an invoice, then the console shows each student version, its failures and the gate's decisions](web/public/demo.gif)
 
 Your agent pays a big model for one narrow job, thousands of times a day. Understudy is an open-source Python kit that trains a 2B model to do that job instead. It checks every answer, falls back to the big model when a check fails, and turns each failure into a test the next version must pass.
