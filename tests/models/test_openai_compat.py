@@ -116,6 +116,14 @@ def test_missing_base_url_raises_model_error() -> None:
         OpenAICompatClient("qwen-test", settings)
 
 
+def test_waits_as_long_as_the_settings_say() -> None:
+    settings = SETTINGS.model_copy(update={"timeout_seconds": 300.0})
+
+    client = OpenAICompatClient("qwen-test", settings)
+
+    assert client.http_client.timeout.read == 300.0
+
+
 def make_async_client(transport: httpx.MockTransport) -> OpenAICompatClient:
     return OpenAICompatClient(
         "qwen-test", SETTINGS, async_http_client=httpx.AsyncClient(transport=transport)

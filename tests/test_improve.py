@@ -31,7 +31,9 @@ def test_next_student_skips_one_that_was_already_turned_away() -> None:
 
 def test_candidate_is_added_but_not_yet_live() -> None:
     config = Config.model_validate(tomllib.loads(add_candidate(REAL_TOML, CONFIG, "student-new")))
-    assert config.models["student-new"].model_id == "understudy-student-new"
+    added = config.models["student-new"]
+    assert added.model_id == "understudy-student-new"
+    assert added.timeout_seconds == config.models[CURRENT].timeout_seconds
     assert config.training.output_dir == Path("runs/student-new")
     assert config.router.student == CURRENT
 

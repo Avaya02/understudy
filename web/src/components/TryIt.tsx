@@ -106,7 +106,7 @@ function Verdict({
   if (running) {
     return (
       <p className="text-[16px] leading-7 text-text/70">
-        The 2B model is reading the invoice on a small server with no GPU, so give it a minute or so… {seconds(elapsedMs)}
+        The 2B model is reading the invoice on a small server with no GPU, so give it a minute or two… {seconds(elapsedMs)}
       </p>
     );
   }

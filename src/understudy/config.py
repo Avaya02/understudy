@@ -28,6 +28,8 @@ class ModelSettings(BaseModel):
     label: str = ""
     model_id: str
     base_url: str | None = None
+    # How long to wait for one answer. A small server with no GPU needs minutes, not seconds.
+    timeout_seconds: float = Field(default=120.0, gt=0)
     input_usd_per_million: float = 0.0
     output_usd_per_million: float = 0.0
 
