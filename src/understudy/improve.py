@@ -52,6 +52,7 @@ def add_candidate(toml_text: str, config: Config, candidate: str) -> str:
         f'provider = "{settings.provider}"\n'
         f'model_id = "understudy-{candidate}"\n'
         f'base_url = "{settings.base_url}"\n'
+        f"timeout_seconds = {settings.timeout_seconds:g}\n"
     )
     pattern = re.compile(rf"^\[models\.{re.escape(current)}\]\n(?:[^\[\n].*\n)+", re.MULTILINE)
     match = pattern.search(toml_text)

@@ -8,8 +8,6 @@ import httpx
 from understudy.config import ModelSettings
 from understudy.models.base import ModelError, ModelResponse, estimate_cost
 
-DEFAULT_TIMEOUT_SECONDS = 120.0
-
 
 class OpenAICompatClient:
     """Sends prompts to an OpenAI-compatible /chat/completions endpoint."""
@@ -27,7 +25,7 @@ class OpenAICompatClient:
         self.settings = settings
         self.url = f"{settings.base_url}/chat/completions"
         # Tests pass in clients with a fake transport, so no real server is needed.
-        self.http_client = http_client or httpx.Client(timeout=DEFAULT_TIMEOUT_SECONDS)
+        self.http_client = http_client or httpx.Client(timeout=settings.timeout_seconds)
         # Made on first use, inside the router's event loop.
         self.async_http_client = async_http_client
 
@@ -61,7 +59,7 @@ class OpenAICompatClient:
     async def acomplete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
         """The same call as complete(), without blocking other requests. Used by the router."""
         if self.async_http_client is None:
-            self.async_http_client = httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
+            self.async_http_client = httpx.AsyncClient(timeout=self.settings.timeout_seconds)
         started = time.perf_counter()
         try:
             response = await self.async_http_client.post(

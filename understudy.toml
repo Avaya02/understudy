@@ -45,6 +45,8 @@ label = "Student, second retrain"
 provider = "openai_compat"
 model_id = "understudy-student-v3"
 base_url = "http://localhost:11434/v1"
+# The public demo runs on a small server with no GPU: about a minute, longer after a restart.
+timeout_seconds = 300
 
 # The fourth student, trained by understudy improve to read wholesale discounts. It learned them
 # but copied the IRN on L11 again, so the gate turned it away.
