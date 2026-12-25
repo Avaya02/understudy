@@ -1,8 +1,6 @@
-"""The HTTP server: an OpenAI-compatible endpoint that routes requests, and the demo page's API."""
+"""The HTTP server: the router's chat endpoint from chat.py, plus the demo page's API."""
 
 import logging
-import time
-from dataclasses import dataclass, field
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,17 +8,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from understudy.config import Config
 from understudy.console.build import load_console
 from understudy.console.schemas import ConsoleData
-from understudy.jobs.base import Job, load_job
-from understudy.models.base import AsyncModelClient, ModelError
+from understudy.jobs.base import load_job
+from understudy.models.base import AsyncModelClient
 from understudy.report import load_latest_report
+from understudy.router import chat
 from understudy.router.demo import RateLimiter, load_samples, make_answer
-from understudy.router.modes import Routed, Router, try_call
+from understudy.router.modes import Router, try_call
+from understudy.router.passthrough import Passthrough
 from understudy.router.replay import load_latest_stats
 from understudy.router.schemas import (
-    ChatChoice,
-    ChatCompletion,
-    ChatRequest,
-    ChatUsage,
     DemoReport,
     ModelAnswer,
     RouterStats,
@@ -28,30 +24,11 @@ from understudy.router.schemas import (
     SampleSummary,
     TryRequest,
     TryResult,
-    WireMessage,
 )
-from understudy.traces import append_jsonl
+from understudy.router.state import AppState, get_state
 
 routes = APIRouter()
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class AppState:
-    """What every request handler needs, made once when the server starts."""
-
-    config: Config
-    job: Job
-    student: AsyncModelClient
-    router: Router | None  # None on the public demo, so it can never spend big-model credits
-    limiter: RateLimiter
-    samples: dict[str, Sample] = field(default_factory=dict)
-    # The student's answers to samples: saved ones first, then any newer live ones.
-    sample_answers: dict[str, ModelAnswer] = field(default_factory=dict)
-
-
-def get_state(request: Request) -> AppState:
-    return request.app.state.understudy
 
 
 @routes.get("/health")
@@ -62,48 +39,6 @@ async def health(request: Request) -> dict[str, str]:
         return {"status": "ok", "mode": "demo-only"}
     student = "paused by the safety switch" if router.student_paused else "ok"
     return {"status": "ok", "mode": router.mode.value, "student": student}
-
-
-@routes.post("/v1/chat/completions")
-async def chat_completions(body: ChatRequest, request: Request) -> ChatCompletion:
-    """Answer an OpenAI-style chat request through the router, and log what it did."""
-    state = get_state(request)
-    if state.router is None:
-        raise HTTPException(503, "This server runs the demo only; the router is switched off.")
-    system_prompt = state.job.system_prompt()
-    user_prompt = ""
-    for message in body.messages:
-        if message.role == "system":
-            system_prompt = message.content
-        if message.role == "user":
-            user_prompt = message.content
-    if not user_prompt:
-        raise HTTPException(422, "The request needs a user message with the input text.")
-    run_id = request.headers.get("x-understudy-run", "live")
-    try:
-        routed = await state.router.route(system_prompt, user_prompt, run_id)
-    except ModelError as error:
-        raise HTTPException(502, f"The big model failed: {error}") from error
-    append_jsonl(state.config.pipeline.runs_dir / "router" / "requests.jsonl", routed.info)
-    return to_completion(routed, state.router)
-
-
-def to_completion(routed: Routed, router: Router) -> ChatCompletion:
-    """Wrap the served answer in the OpenAI response shape."""
-    response = routed.response
-    served_model = router.student if routed.info.served_by == "student" else router.big
-    return ChatCompletion(
-        id=f"chatcmpl-{routed.info.request_id}",
-        created=int(time.time()),
-        model=served_model.name,
-        choices=[ChatChoice(message=WireMessage(role="assistant", content=response.text))],
-        usage=ChatUsage(
-            prompt_tokens=response.input_tokens,
-            completion_tokens=response.output_tokens,
-            total_tokens=response.input_tokens + response.output_tokens,
-        ),
-        understudy=routed.info,
-    )
 
 
 @routes.get("/api/report/latest")
@@ -204,8 +139,13 @@ async def student_answer_for(
     return answer
 
 
-def create_app(config: Config, student: AsyncModelClient, router: Router | None) -> FastAPI:
-    """Build the server. Pass router=None for a public demo that only runs the student."""
+def create_app(
+    config: Config,
+    student: AsyncModelClient,
+    router: Router | None,
+    passthrough: Passthrough | None = None,
+) -> FastAPI:
+    """Build the server. Without a router and passthrough, only the demo's student runs."""
     app = FastAPI(title="Understudy router", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
@@ -219,9 +159,11 @@ def create_app(config: Config, student: AsyncModelClient, router: Router | None)
         job=load_job(config.job),
         student=student,
         router=router,
+        passthrough=passthrough,
         limiter=RateLimiter(config.demo.tries_per_minute),
         samples=samples,
         sample_answers=saved_student_answers(samples, student.name),
     )
     app.include_router(routes)
+    app.include_router(chat.routes)
     return app

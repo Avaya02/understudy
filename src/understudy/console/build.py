@@ -14,11 +14,12 @@ from understudy.console.schemas import (
     ModelRow,
     SetScore,
 )
-from understudy.eval_sets import EXAM_NAME, eval_set_names, known_invoices
+from understudy.eval_sets import EXAM_NAME, eval_set_names, synthetic_invoices
 from understudy.improve import ImproveRun
 from understudy.ingest import SpanRecord
 from understudy.jobs.base import Job, load_job
 from understudy.paths import (
+    Source,
     checked_path,
     eval_set_score_path,
     evals_dir,
@@ -103,8 +104,11 @@ def failure_example(job: Job, checked: CheckedTrace, invoice: Example) -> Failur
 
 
 def failure_groups(config: Config, job: Job) -> list[FailureGroup]:
-    """Every mined cluster of every model, with a few of its rejected answers."""
-    known = known_invoices(config)
+    """Every mined cluster of every model, with a few of its rejected answers.
+
+    The snapshot is public, so a cluster made from real calls is left out.
+    """
+    known = synthetic_invoices(config)
     groups = []
     for report in read_all(oldest_first(evals_dir(config), "*/clusters.json"), MiningReport):
         rejected = {}
@@ -112,6 +116,8 @@ def failure_groups(config: Config, job: Job) -> list[FailureGroup]:
             if not row.passed:
                 rejected[row.trace.metadata.get("invoice_id", "")] = row
         for cluster in report.clusters:
+            if not cluster.invoice_ids or not known.keys() >= set(cluster.invoice_ids):
+                continue
             examples = []
             for invoice_id in cluster.invoice_ids:
                 if invoice_id in rejected and len(examples) < EXAMPLES_PER_CLUSTER:
@@ -132,6 +138,7 @@ def build_console(config: Config) -> ConsoleData:
     job = load_job(config.job)
     runs_dir = config.pipeline.runs_dir
     set_names = [EXAM_NAME, *eval_set_names(config)]
+    improve_runs = read_all(oldest_first(runs_dir / "improve", "*/run.json"), ImproveRun)
     return ConsoleData(
         student=config.router.student,
         big_model=config.router.big_model,
@@ -142,7 +149,7 @@ def build_console(config: Config) -> ConsoleData:
         runs=latest_runs(job, read_jsonl(spans_path(config), SpanRecord), RUNS_SHOWN),
         failures=failure_groups(config, job),
         gates=read_all(oldest_first(runs_dir / "gates", "*.json"), GateVerdict),
-        improve_runs=read_all(oldest_first(runs_dir / "improve", "*/run.json"), ImproveRun),
+        improve_runs=[run for run in improve_runs if run.source != Source.CALLS],
         alerts=read_jsonl(alerts_path(runs_dir), Alert),
     )
 

@@ -14,11 +14,13 @@ from understudy.console.build import build_console, save_console
 from understudy.eval_sets import exam_invoices
 from understudy.jobs.base import load_job
 from understudy.models.base import estimate_cost
-from understudy.models.factory import build_async_client
+from understudy.models.factory import api_key_for, build_async_client
+from understudy.paths import calls_path
 from understudy.report import load_latest_report
 from understudy.router.app import create_app
 from understudy.router.demo import SAMPLES_FILE, build_samples, server_settings, write_snapshot
 from understudy.router.modes import Router
+from understudy.router.passthrough import Passthrough
 from understudy.router.replay import ReplayError, replay, save_stats, summarize
 from understudy.router.safety import SafetySwitch, alerts_path, load_switch
 from understudy.router.schemas import Mode, RouterStats
@@ -77,8 +79,13 @@ def serve(
     try:
         student = build_async_client(config.router.student, config)
         router = None
+        passthrough = None
         if not demo_only:
-            big = build_async_client(config.router.big_model, config)
+            big_name = config.router.big_model
+            big = build_async_client(big_name, config)
+            passthrough = Passthrough(
+                big_name, config.get_model(big_name), api_key_for(big_name, config)
+            )
             safety = safety_switch(config, clear_alert)
             router = Router(
                 load_job(config.job), student, big, mode, config.router.canary_share, safety
@@ -87,9 +94,11 @@ def serve(
         stop(str(error))
     label = "demo only, no big model" if demo_only else f"mode {mode.value}"
     console.print(f"Serving on http://{host}:{port} ({label}). Student: {config.router.student}.")
+    if not demo_only and config.router.save_calls:
+        console.print(f"Every live question and answer is saved to {calls_path(config)}.")
     # proxy_headers: behind a reverse proxy, rate limits see the visitor's IP, not the proxy's.
     uvicorn.run(
-        create_app(config, student, router),
+        create_app(config, student, router, passthrough),
         host=host,
         port=port,
         proxy_headers=True,

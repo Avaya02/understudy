@@ -12,11 +12,12 @@ from understudy.commands.scoring import decide, score_eval_sets
 from understudy.commands.shared import (
     confirm_cost,
     console,
-    load_invoices,
+    load_inputs,
     run_with_progress,
     stop,
 )
 from understudy.config import DEFAULT_CONFIG_PATH, Config, load_config
+from understudy.eval_sets import REVIEWED_FAILURES, eval_set_names
 from understudy.improve import (
     ImproveError,
     ImproveRun,
@@ -46,9 +47,12 @@ class Stage(StrEnum):
     PROPOSE = "propose"
 
 
-def improve_command(start_at: Stage = Stage.FIND, yes: bool = False) -> None:
+def improve_command(
+    start_at: Stage = Stage.FIND, source: Source = Source.AGENT, yes: bool = False
+) -> None:
     """Learn from the agent's failures: find, retrain, test, then open a pull request.
 
+    --source calls learns from real calls instead of the example agent's.
     A person always decides: this command never changes which model the router uses.
     """
     started = time.perf_counter()
@@ -57,7 +61,7 @@ def improve_command(start_at: Stage = Stage.FIND, yes: bool = False) -> None:
     stages = list(Stage)
     todo = stages[stages.index(start_at) :]
     if Stage.FIND in todo:
-        find_failures(config, candidate)
+        find_failures(config, candidate, source)
     # From here on, use a copy of the settings that knows the new student.
     config = load_config(settings_path(config, candidate))
     if Stage.TRAIN in todo:
@@ -100,10 +104,10 @@ def load_run(config: Config, candidate: str) -> ImproveRun:
     return ImproveRun.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-def find_failures(config: Config, candidate: str) -> None:
-    """Stage 1: check the student on the agent's invoices, and turn half its failures into tests."""
+def find_failures(config: Config, candidate: str, source: Source = Source.AGENT) -> None:
+    """Stage 1: check the student on the traffic, and turn part of its failures into tests."""
     current = config.router.student
-    invoices = load_invoices(config, Source.AGENT)
+    invoices = load_inputs(config, source)
     console.rule(f"1. Find where {current} fails")
     traces = run_with_progress(config, current, invoices, workers=0, yes=False)
     # Saved too, so the console can show examples of what was rejected.
@@ -115,7 +119,14 @@ def find_failures(config: Config, candidate: str) -> None:
             f"The checker rejected only {len(failures)} of {len(checked)} answers.",
             f"That is too few to learn from (at least {MINIMUM_FAILURES}).",
         )
-    report = mine_and_save(config, current, checked, split=True)
+    # Half of the agent's failures become tests. For real calls, a person picks and confirms them.
+    split = source != Source.CALLS
+    report = mine_and_save(config, current, checked, split=split, source=source)
+    if source == Source.CALLS and REVIEWED_FAILURES not in eval_set_names(config):
+        stop(
+            "Nobody has confirmed answers to these failures, so a new student cannot be tested.",
+            "Run: understudy review --failed, then understudy improve --source calls",
+        )
     score_eval_sets(config, current, "all", workers=0, yes=False)
     try:
         settings = add_candidate(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"), config, candidate)
@@ -127,6 +138,7 @@ def find_failures(config: Config, candidate: str) -> None:
     run = ImproveRun(
         current=current,
         candidate=candidate,
+        source=source,
         traffic=len(checked),
         rejected=len(failures),
         clusters=report.clusters,
@@ -183,18 +195,13 @@ def judge(config: Config, candidate: str) -> GateVerdict:
     """Stage 4: the eval gate, plus a count of what the student was trained on."""
     console.rule(f"4. Test {candidate} against {config.router.student}")
     run = load_run(config, candidate)
-    traffic_ids = agent_invoice_ids(config)
+    traffic_ids = {item.id for item in load_inputs(config, run.source)}
     examples = read_jsonl(curated_dir(config) / "train.jsonl", ChatExample)
     from_traffic = [row for row in examples if row.metadata["invoice_id"] in traffic_ids]
     run.train_examples = len(examples)
     run.train_examples_from_traffic = len(from_traffic)
     save_run(config, run)
     return decide(config, candidate)
-
-
-def agent_invoice_ids(config: Config) -> set[str]:
-    """The ids of every invoice the agent has seen."""
-    return {invoice.id for invoice in load_invoices(config, Source.AGENT)}
 
 
 def load_verdict(config: Config, candidate: str) -> GateVerdict:

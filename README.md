@@ -121,6 +121,8 @@ The rest of the pipeline:
 | `understudy report` | Prints the report card and the go-live verdict |
 | `understudy serve --mode shadow` | Starts the router and the demo API on port 8000 |
 | `understudy replay --requests 1000` | Sends fresh invoices through the router and records agreement and fallback |
+| `understudy import my-logs.jsonl` | Adds calls from your own logs |
+| `understudy review --count 100` | A person confirms or corrects real answers, which become the exam |
 | `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router |
 | `understudy ingest` | Turns the agent's OpenTelemetry spans into traces |
 | `understudy mine` | Finds and names failure clusters, and saves each as an eval set |
@@ -149,11 +151,47 @@ reply = client.chat.completions.create(
 )
 ```
 
-Each reply carries an extra `understudy` object: who answered, whether it fell back, which fields failed the checker, and the cost.
+Send your whole agent through it, not only the step you want to replace:
+
+| The call | What the router does |
+| --- | --- |
+| The trained step: one question with the job's exact prompt, no tools | Routes it by mode, checks the answer, and adds an `understudy` object to the reply: who answered, whether it fell back, which fields failed, and the cost |
+| Anything else: other prompts, tools, images, longer conversations | Passes it to the big model unchanged, apart from the model name, and passes the reply back. The student never sees it, and it never counts towards the safety switch |
+
+Both can be streamed. The trained step's answer arrives in one piece, because the checker must see all of it before it is served.
+
+Every live question and answer is saved to `data/calls.jsonl`, so you can learn from it later. Set `save_calls = false` in `understudy.toml` if your calls hold personal data you may not keep.
+
+If your big model is Gemini, note that it ends a streamed tool call with `finish_reason: "stop"`, not `"tool_calls"`. The router does not change that.
 
 ## Bring your own logs
 
-Traces are the kit's input format: JSONL, one call per line.
+Real calls have no answer key, so a person confirms a small sample, and that sample becomes the exam.
+
+```bash
+uv run understudy import my-logs.jsonl       # or collect calls with: understudy serve
+uv run understudy review --count 100         # confirm or correct answers: your exam
+uv run understudy teach --source calls       # the teacher answers the rest
+uv run understudy check && uv run understudy curate
+uv run understudy eval --model student --set real/reviewed
+```
+
+`curate` writes the training set for `understudy train`. No confirmed call is ever trained on, and no call that was trained on is ever offered for review.
+
+A log is JSONL, one call per line. Only `input` is required. `output` may be text or JSON, and unknown keys are ignored:
+
+```json
+{"input": "TAX INVOICE\nInvoice No.: INV/2026-27/0042\n…", "output": {"invoice_number": "INV/2026-27/0042"}, "model": "your-big-model"}
+```
+
+Later, `understudy improve --source calls` finds what the student gets wrong on real calls. `understudy review --failed` then has a person confirm up to half of those as tests, and the rest are left to learn from.
+
+- **No generator for your job?** Set `exam_set = "real/reviewed"` in `understudy.toml`, and the confirmed calls become the exam for `eval`, `report` and `gate`.
+- **Confirm at least 100.** The go-live bar refuses a smaller exam (`min_exam_size`): a perfect score on six calls proves nothing.
+- **Try not to skip the hard ones.** Skipping makes every score look better than it is.
+- **Reviewers start from the logged answer**, so a mistake they miss counts as right.
+
+Internally every call is kept in one format, a trace, which is also what `teach` and `eval` write:
 
 ```json
 {
@@ -170,9 +208,7 @@ Traces are the kit's input format: JSONL, one call per line.
 }
 ```
 
-`input` is the text the model saw and `output` is its raw reply. `metadata` is optional.
-
-**Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models.
+**Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models. Understudy trains only on the teacher's answers, never on the ones in your logs.
 
 ## Add your own job
 
@@ -187,7 +223,7 @@ Nothing outside `src/understudy/jobs/` knows what an invoice is. A job is one fo
 
 Then point `job` in `understudy.toml` at the folder. [`tests/jobs/test_base.py`](tests/jobs/test_base.py) runs a second job, sorting support tickets, through checking, scoring, curation and the router's checks. No model has been trained for a second job yet.
 
-It fits jobs with a structured answer that rules can check. It does not fit open-ended writing. You also need an exam: a few hundred real examples with answers a person has confirmed.
+It fits jobs with a structured answer that rules can check. It does not fit open-ended writing. You also need an exam: real examples with answers a person has confirmed, which `understudy review` collects.
 
 ## Full report card
 
@@ -242,6 +278,8 @@ Go-live bar for student v3, from `understudy.toml`:
 - The rule that item names must be printed in full was written after seeing exam mistakes, so 100% precision on today's exam is not a blind result.
 - **The go-live bar was written after the first training run, not before as planned.** The thresholds are reasonable, but they were not fixed blind.
 - **Student v3 cannot read wholesale-discount invoices.** It failed 66 of 80, and one of one in a batch-and-expiry style. The checker rejected those answers, so they cost a Gemini call, not a wrong invoice.
+- **No student has been trained on imported or saved calls yet.** The steps up to the training set have run on synthetic invoices standing in for a company's log. The GPU step has not.
+- Real calls carry no layout label unless the log gives one, so an exam made from them tests familiar styles, not new ones.
 - Retraining can undo an earlier fix, as v4 did. Each student was trained once, so small differences between versions may be chance.
 - `improve` has not opened a real pull request yet, because v4 lost. That step has only run in tests.
 - Failure mining can split one problem into several groups: the discount failures became seven groups with near-identical names.

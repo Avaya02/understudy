@@ -23,12 +23,17 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Example[Answer: BaseModel](StrictModel):
-    """One input with its answer key. Answer is the job's answer model, e.g. Extraction."""
+class Input(StrictModel):
+    """One input for the job, with no answer key. Real calls start out like this."""
 
     id: str
     layout_id: str  # the kind of input it is: here, which invoice layout
     text: str
+
+
+class Example[Answer: BaseModel](Input):
+    """One input with its answer key. Answer is the job's answer model, e.g. Extraction."""
+
     answer: Answer
 
 

@@ -58,27 +58,6 @@ def chat_body() -> dict:
     }
 
 
-def test_chat_completion_serves_student_and_logs(tmp_path: Path) -> None:
-    config = make_config(tmp_path)
-    client = make_client(config, FakeClient("student"))
-    response = client.post(
-        "/v1/chat/completions", json=chat_body(), headers={"x-understudy-run": "r1"}
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["choices"][0]["message"]["content"] == GOOD_REPLY
-    assert body["model"] == "student"
-    assert body["understudy"]["served_by"] == "student"
-    log = (tmp_path / "runs" / "router" / "requests.jsonl").read_text()
-    assert '"run_id":"r1"' in log
-
-
-def test_chat_completion_needs_a_user_message(tmp_path: Path) -> None:
-    client = make_client(make_config(tmp_path), FakeClient("student"))
-    body = {"messages": [{"role": "system", "content": "Extract."}]}
-    assert client.post("/v1/chat/completions", json=body).status_code == 422
-
-
 def test_demo_only_refuses_chat_completions(tmp_path: Path) -> None:
     client = make_client(make_config(tmp_path), FakeClient("student"), mode=None)
     assert client.post("/v1/chat/completions", json=chat_body()).status_code == 503

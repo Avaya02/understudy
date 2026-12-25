@@ -20,12 +20,15 @@ def go_live_verdict(
 ) -> GoLiveVerdict:
     """Compare the student with the go-live bar, on today's exam and on every frozen past one.
 
-    A frozen exam the student has not taken yet counts as failed.
+    A frozen exam the student has not taken yet counts as failed, and so does a tiny exam.
     """
     checks = [
         make_check("Checker pass rate", score.checker_pass_rate, bar.min_checker_pass_rate),
         make_check("Checker precision", score.checker_precision, bar.min_checker_precision),
     ]
+    if score.invoices_scored < bar.min_exam_size:
+        size = f"Exam size, {score.invoices_scored} of {bar.min_exam_size} needed"
+        checks.append(make_check(size, score.invoices_scored / bar.min_exam_size, 1.0))
     for name, frozen_score in (frozen or {}).items():
         pass_rate = frozen_score.checker_pass_rate if frozen_score else 0.0
         precision = frozen_score.checker_precision if frozen_score else 0.0
@@ -79,7 +82,7 @@ def cost_per_thousand(score: ModelScore) -> float:
 
 def summary_table(report: Report, labels: dict[str, str]) -> Table:
     """One row per model: accuracy, fully-correct share, checker pass, latency, cost."""
-    table = Table(title=f"Report card {report.run_id} (held-out layouts only)")
+    table = Table(title=f"Report card {report.run_id}")
     table.add_column("Model")
     headings = ["Field accuracy", "Invoices fully right", "Checker pass", "Checker precision"]
     for heading in [*headings, "Latency", "$/1k"]:

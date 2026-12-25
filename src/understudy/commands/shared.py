@@ -6,13 +6,15 @@ import typer
 from rich.console import Console
 from rich.progress import Progress
 
+from understudy.calls import call_inputs
 from understudy.config import Config, ConfigError
+from understudy.eval_sets import synthetic_invoices
 from understudy.jobs.base import load_job
 from understudy.models.base import ModelClient, estimate_cost
 from understudy.models.factory import build_client
-from understudy.paths import Source, invoices_path, traces_path
+from understudy.paths import Source, calls_path, invoices_path, traces_path
 from understudy.runner import run_model
-from understudy.schemas import Example, Trace
+from understudy.schemas import Example, Input, Trace
 from understudy.traces import read_jsonl
 
 console = Console()
@@ -43,6 +45,8 @@ def client_or_stop(config: Config, model_name: str) -> ModelClient:
 
 def load_invoices(config: Config, source: Source = Source.PIPELINE) -> list[Example]:
     """Read the invoices from one source, or stop with a hint to make them."""
+    if source == Source.CALLS:
+        stop("Real calls have no answer keys to score against.", "Run: understudy review")
     invoices = read_jsonl(invoices_path(config, source), load_job(config.job).example_model)
     if not invoices:
         command = "agent --count 20" if source == Source.AGENT else "generate --count 200"
@@ -50,7 +54,18 @@ def load_invoices(config: Config, source: Source = Source.PIPELINE) -> list[Exam
     return invoices
 
 
-def estimate_run_cost(config: Config, model_name: str, invoices: list[Example]) -> float:
+def load_inputs(config: Config, source: Source) -> list[Input]:
+    """Read one source's inputs. Real calls come without answer keys, the others with them."""
+    if source != Source.CALLS:
+        return load_invoices(config, source)
+    calls = read_jsonl(calls_path(config), Trace)
+    inputs = call_inputs(calls, list(synthetic_invoices(config).values()))
+    if not inputs:
+        stop("No real calls yet.", "Run: understudy import <file>, or understudy serve")
+    return inputs
+
+
+def estimate_run_cost(config: Config, model_name: str, invoices: list[Input]) -> float:
     """A rough upper estimate of what a run will cost, before any call is made."""
     characters = len(load_job(config.job).system_prompt()) * len(invoices)
     characters += sum(len(invoice.text) for invoice in invoices)
@@ -60,7 +75,7 @@ def estimate_run_cost(config: Config, model_name: str, invoices: list[Example]) 
 
 
 def run_with_progress(
-    config: Config, model_name: str, invoices: list[Example], workers: int, yes: bool
+    config: Config, model_name: str, invoices: list[Input], workers: int, yes: bool
 ) -> list[Trace]:
     """Confirm the cost if needed, run the model with a progress bar, print a summary."""
     client = client_or_stop(config, model_name)

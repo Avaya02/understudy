@@ -8,7 +8,7 @@ from pathlib import Path
 
 from understudy.jobs.base import Job
 from understudy.models.base import ModelClient, ModelError
-from understudy.schemas import Example, Trace
+from understudy.schemas import Input, Trace
 from understudy.traces import append_jsonl, input_hash, read_jsonl
 
 
@@ -23,7 +23,7 @@ class RunSummary:
     seconds: float = 0.0
 
 
-def call_model(job: Job, client: ModelClient, invoice: Example, key: str) -> Trace:
+def call_model(job: Job, client: ModelClient, invoice: Input, key: str) -> Trace:
     """Make one call and turn it into a trace. A failed call becomes a trace with no output."""
     metadata = {"invoice_id": invoice.id, "layout_id": invoice.layout_id, "input_hash": key}
     try:
@@ -56,7 +56,7 @@ def run_model(
     job: Job,
     client: ModelClient,
     model_id: str,
-    invoices: list[Example],
+    invoices: list[Input],
     traces_path: Path,
     workers: int = 1,
     on_progress: Callable[[], None] | None = None,
@@ -71,7 +71,10 @@ def run_model(
     for invoice in invoices:
         key = input_hash(model_id, system_prompt, job.user_prompt(invoice.text))
         if key in cache:
-            traces_by_invoice[invoice.id] = cache[key]
+            # The same text may have been answered under another id, e.g. as a real call.
+            ids = {"invoice_id": invoice.id, "layout_id": invoice.layout_id}
+            metadata = {**cache[key].metadata, **ids}
+            traces_by_invoice[invoice.id] = cache[key].model_copy(update={"metadata": metadata})
             summary.cached += 1
             if on_progress:
                 on_progress()
