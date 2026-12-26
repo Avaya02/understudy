@@ -81,6 +81,13 @@ def test_a_whole_agents_log_is_sorted_into_steps(tmp_path: Path) -> None:
     assert (tooled.metadata["tools"], tooled.output) == ("pay", '[{"name": "pay"}]')
 
 
+def test_a_log_may_name_its_steps(tmp_path: Path) -> None:
+    row = {"step": "tag", "messages": [{"role": "user", "content": "Hi"}], "output": "Hello"}
+    [trace], problems = read_logs(write_lines(tmp_path / "log.jsonl", json.dumps(row)), JOB)
+    assert problems == []
+    assert trace.metadata["step_name"] == "tag"
+
+
 def test_the_same_call_is_only_new_once() -> None:
     first, second = make_call("a"), make_call("b")
     assert new_calls([first], [make_call("a"), second, make_call("b")]) == [second]

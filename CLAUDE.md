@@ -275,7 +275,7 @@ v3 status (2026-12-25): step 1 is built. The path from a log to a scored student
 Two pages in `web/`, with no logins. The console (`/console`) is read-only and shows the overview, agent traces, failure groups and models from one snapshot, `demo-data/demo/console.json`. The landing page:
 
 - **Try it:** pick a sample invoice or paste one. Samples show the student's saved answer at once, and can be run live, field by field. The last sample is one the student gets wrong.
-- **Scan:** what `understudy scan` found in the example agent's calls.
+- **Scan:** what `understudy scan` found in the example agent's calls, and a button that copies `web/public/setup-prompt.txt`: the prompt that sets the scan up in someone else's agent.
 - **Report card:** headline numbers and per-field accuracy from the latest run, as charts.
 - **Router:** shadow agreement and fallback rate from the last replay.
 

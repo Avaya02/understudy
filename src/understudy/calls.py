@@ -30,6 +30,8 @@ class LogRow(Trace):
     model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
 
     model: str = "unknown"
+    # The log's own name for the agent's step, so scan need not guess it from the prompt.
+    step: str = ""
     input: str = ""
     messages: list[dict[str, JsonValue]] = Field(default_factory=list)
     tools: list[dict[str, JsonValue]] = Field(default_factory=list)
@@ -71,10 +73,12 @@ def read_logs(path: Path, job: Job) -> tuple[list[Trace], list[str]]:
 def to_trace(job: Job, row: LogRow) -> Trace:
     """Turn a log line into a trace. Without messages it is taken as a call to the trained step."""
     prompts = trained_step(job, row.messages, row.tools)
-    fields = row.model_dump(exclude={"messages", "tools"})
+    fields = row.model_dump(exclude={"messages", "tools", "step"})
     if row.messages and prompts is None:
         fields["input"] = readable_messages(row.messages)
         labels = {"step": OTHER_STEP, "tools": tool_names(row.tools)}
+        if row.step:
+            labels["step_name"] = row.step
     else:
         fields["input"] = job.input_text(prompts.user if prompts else row.input)
         labels = {"step": TRAINED_STEP}

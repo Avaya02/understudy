@@ -84,12 +84,17 @@ def step_key(trace: Trace, call: Call) -> str:
     """Calls with the same key are the same step. Numbers are ignored: prompts often hold a date."""
     if trace.metadata.get("step") == TRAINED_STEP:
         return TRAINED_STEP
+    if trace.metadata.get("step_name"):
+        return trace.metadata["step_name"]
     opening = call.instructions or call.question[:NAME_CHARACTERS]
     return re.sub(r"\d+", "#", opening[:STEP_KEY_CHARACTERS])
 
 
-def step_name(call: Call) -> str:
-    """The start of the step's instructions, since a log has no name for it."""
+def step_name(trace: Trace) -> str:
+    """The log's name for the step, or else the start of its instructions."""
+    if trace.metadata.get("step_name"):
+        return trace.metadata["step_name"]
+    call = read_call(trace)
     lines = (call.instructions or call.question).strip().splitlines()
     first_line = lines[0] if lines else "(empty prompt)"
     if len(first_line) <= NAME_CHARACTERS:
@@ -159,7 +164,7 @@ def scan(
         estimated += sum(is_estimate for _, is_estimate in priced)
         fit, reason = judge_step(key, members, student)
         step = StepResult(
-            name=job_name if key == TRAINED_STEP else step_name(read_call(members[0])),
+            name=job_name if key == TRAINED_STEP else step_name(members[0]),
             calls=len(members),
             cost_usd=sum(cost for cost, _ in priced),
             fit=fit,

@@ -86,6 +86,15 @@ def test_a_few_calls_are_not_judged() -> None:
     assert only_step([call("Sort.", "x", "yes")] * 3)[0] == Fit.TOO_FEW
 
 
+def test_calls_with_the_same_step_name_are_one_step() -> None:
+    traces = [call(f"You work for {name}. Sort.", "x", "yes") for name in "abcdefghijkl"]
+    assert len(run_scan(traces).steps) == 12
+    for trace in traces:
+        trace.metadata["step_name"] = "sort_tickets"
+    [step] = run_scan(traces).steps
+    assert (step.name, step.calls, step.fit) == ("sort_tickets", 12, Fit.GOOD)
+
+
 def test_prompts_that_differ_only_in_numbers_are_one_step() -> None:
     traces = [call(f"Today is 2026-12-{n}. Sort tickets.", "x", "yes") for n in range(10, 22)]
     [step] = run_scan(traces).steps
