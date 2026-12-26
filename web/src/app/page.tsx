@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CopyPrompt } from "@/components/CopyPrompt";
 import { HeroBackdrop } from "@/components/HeroBackdrop";
 import { CheckIcon, FallbackIcon, StudentIcon } from "@/components/Icons";
 import { Results } from "@/components/Results";
 import { ScanResult } from "@/components/ScanResult";
 import { REPO_URL, SiteHeader } from "@/components/SiteHeader";
 import { TryIt } from "@/components/TryIt";
+import { PROMPT_FILE } from "@/lib/setupPrompt";
 
 const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
   {
@@ -24,6 +28,9 @@ const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
     text: "When the checker rejects the student's answer, the router asks the big model instead. The caller never sees the difference.",
   },
 ];
+
+// Read once, when the site is built. The same file is served at /setup-prompt.txt.
+const SETUP_PROMPT = readFileSync(join(process.cwd(), "public", PROMPT_FILE), "utf8");
 
 const LOOP = [
   { title: "Find", text: "Rejected answers are grouped by what went wrong. Half of each group is locked away as a test." },
@@ -48,12 +55,15 @@ export default function Home() {
               Understudy trains a 2B model to do one narrow task your big model does today, and checks every answer
               before it ships.
             </p>
-            <a
-              href="#try"
-              className="mt-10 inline-block rounded-full bg-white px-7 py-3.5 text-[16px] font-medium text-black transition-opacity hover:opacity-85"
-            >
-              Try it live
-            </a>
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href="#try"
+                className="inline-block rounded-full bg-white px-7 py-3.5 text-[16px] font-medium text-black transition-opacity hover:opacity-85"
+              >
+                Try it live
+              </a>
+              <CopyPrompt prompt={SETUP_PROMPT} look="outline" />
+            </div>
           </div>
         </section>
 
@@ -98,6 +108,19 @@ export default function Home() {
                 An agent calls the big model for many small jobs. A scan of its calls shows what each one costs, and
                 whether rules could catch a small model&apos;s mistakes there.
               </p>
+              <p className="mt-8 max-w-md text-[17px] leading-7 text-pretty text-text/60">
+                To scan your own agent, paste the setup prompt into Claude Code, Cursor or Codex. It logs your model
+                calls to a file on your machine and runs the scan there.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4">
+                <CopyPrompt prompt={SETUP_PROMPT} look="solid" />
+                <a
+                  href={PROMPT_FILE}
+                  className="text-[15px] text-text/70 underline decoration-white/25 underline-offset-4 transition-colors hover:text-text"
+                >
+                  Read it first
+                </a>
+              </div>
             </div>
             <ScanResult />
           </div>

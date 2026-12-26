@@ -173,7 +173,7 @@ Send your agent's calls through the router, or import its log, then ask which st
 uv run understudy scan
 ```
 
-`scan` groups the calls into steps by their instructions, adds up what each one costs, and gives a verdict:
+`scan` groups the calls into steps by the name in your log, or else by their instructions, adds up what each one costs, and gives a verdict:
 
 | Verdict | What the step's answers look like |
 | --- | --- |
@@ -187,7 +187,9 @@ It uses fixed rules and calls no model, so it is free and gives the same answer 
 
 The example agent has three model steps to try it on: reading the invoice, filing it under an expense category, and writing the reviewer a note.
 
-To import a whole agent's log, give each line the `messages` it sent, in the OpenAI format, plus the `output`. Add `tools` if the call offered any, and `cost_usd` if you know it. Without a cost, the call is priced as if your big model had answered.
+To set this up in your own agent, paste [the setup prompt](web/public/setup-prompt.txt) into Claude Code, Cursor or Codex. It adds a small logger that is off by default, then runs the scan on your machine.
+
+To import a whole agent's log, give each line the `messages` it sent, in the OpenAI format, plus the `output`. Add `tools` if the call offered any, `cost_usd` if you know it, and `step` to name the step yourself. Without a cost, the call is priced as if your big model had answered.
 
 ## Bring your own logs
 

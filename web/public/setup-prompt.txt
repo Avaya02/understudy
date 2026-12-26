@@ -1,0 +1,69 @@
+Set up Understudy in this codebase.
+
+Understudy (https://github.com/Avaya02/understudy) reads a log of an app's language model calls and
+says which steps a small, cheap model could take over. Your job: log every model call to a local
+file, run the scan, and report what it says.
+
+Rules
+- Do not change what the app does: same models, prompts, replies and errors.
+- The log stays on this machine. Do not send it, or anything in it, anywhere.
+- Never log API keys or request headers.
+- The log holds real prompts and replies. Keep it outside this repository, and use a local or
+  staging environment, not production.
+- Do not commit or push. Leave the changes for the developer to review.
+
+1. Find the model calls
+Search the whole codebase, including background jobs, for every call that generates text: provider
+SDKs, agent frameworks, and plain HTTP requests to a chat completions or messages endpoint. Skip
+embeddings, images and audio. Show the developer a table: file and line, a short step name, what the
+call does, and whether it returns JSON or free text. If there are none, stop and say so.
+
+2. Prepare a folder outside this repository
+It needs git and uv (https://docs.astral.sh/uv). Skip the clone if ~/understudy already exists.
+
+  git clone https://github.com/Avaya02/understudy ~/understudy
+  mkdir -p ~/understudy-scan
+  cp ~/understudy/understudy.toml ~/understudy-scan/
+
+3. Add one small logger
+Write it in this codebase's language, with no new dependency. It reads the environment variable
+UNDERSTUDY_LOG. When that is not set, it does nothing. When it is set to a file path, it appends one
+line of JSON per call. If writing fails, it warns once and never breaks the call. Fields:
+
+  step           a short fixed name for this place in the code, such as "tag_sentiment". The same
+                 name every time, with no customer names or ids in it.
+  model          the model's name
+  messages       the messages exactly as sent, OpenAI-style: a list of {"role", "content"}. If the
+                 provider takes the system prompt separately, put it first with the role "system".
+  tools          the tools offered, OpenAI-style: [{"type": "function", "function": {"name"}}].
+                 Leave it out if there were none.
+  output         the reply's text, or its tool calls as JSON if it has no text. Never null.
+  input_tokens   from the reply's usage. Leave out if unknown.
+  output_tokens  from the reply's usage. Leave out if unknown.
+  cost_usd       what the call cost, if the provider says. OpenRouter returns it as usage.cost.
+                 Leave out if unknown.
+  latency_ms     how long the call took, as a whole number
+
+4. Call the logger after every successful reply
+- Log each model call once, inside the shared client if there is one, with the step name passed in.
+- In an agent loop, log every turn. Save the messages before the reply is added to them.
+- For a stream, pass it on untouched and log the whole text once it ends.
+- Do not log failed calls.
+Then run the project's own type checks and tests.
+
+5. Collect calls
+Tell the developer to set UNDERSTUDY_LOG to the absolute path of ~/understudy-scan/log.jsonl, start
+the app, and use every feature from your table. Each step needs at least 10 calls to be judged, and
+30 is better. These calls cost what they normally cost, so do not make them yourself without asking.
+Then wait for the developer.
+
+6. Scan
+  cd ~/understudy-scan
+  uv run --project ~/understudy understudy import log.jsonl
+  uv run --project ~/understudy understudy scan
+Both run locally, call no model and cost nothing. Importing the same file again adds only new calls.
+
+7. Report
+Give the developer the scan's table, the table from part 1, and any step that has no calls yet. Use
+step names and totals only: no prompts, replies or customer data. The verdicts are a guess from the
+log, so say that a trained model still has to be tested before it replaces anything.
