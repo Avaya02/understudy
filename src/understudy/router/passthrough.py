@@ -1,0 +1,104 @@
+"""The agent's other steps: sent to the big model as they came, with tools and streaming."""
+
+import json
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from understudy.config import ConfigError, ModelSettings
+from understudy.messages import add_tool_calls, read_chunk
+from understudy.models.base import estimate_cost
+from understudy.router.schemas import ChatRequest
+
+
+@dataclass(frozen=True)
+class PassedReply:
+    """What the log keeps of a reply that was passed on: its text or tool calls, and its cost."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class Passthrough:
+    """Forwards a chat request to the big model's own OpenAI-style address."""
+
+    def __init__(
+        self,
+        name: str,
+        settings: ModelSettings,
+        api_key: str = "",
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        if settings.base_url is None:
+            raise ConfigError(f"Model '{name}' needs a base_url in understudy.toml.")
+        self.name = name
+        self.settings = settings
+        self.url = f"{settings.base_url}/chat/completions"
+        self.headers = {"authorization": f"Bearer {api_key}"} if api_key else {}
+        # Tests pass in a client with a fake transport, so no real server is needed.
+        self.http_client = http_client or httpx.AsyncClient(timeout=settings.timeout_seconds)
+
+    def build_payload(self, body: ChatRequest) -> dict[str, Any]:
+        """The request exactly as it came, except for the model's name."""
+        payload = body.model_dump(exclude_unset=True)
+        payload["model"] = self.settings.model_id
+        if body.stream:
+            # Without this a stream never says how many tokens it used, so its cost is unknown.
+            payload["stream_options"] = {**(body.stream_options or {}), "include_usage": True}
+        return payload
+
+    async def send(self, body: ChatRequest) -> httpx.Response:
+        """Send the request and return as soon as the reply starts. The caller must close it."""
+        request = self.http_client.build_request(
+            "POST", self.url, json=self.build_payload(body), headers=self.headers
+        )
+        return await self.http_client.send(request, stream=True)
+
+    def read_reply(self, parts: list[dict[str, Any]]) -> PassedReply:
+        """Put a reply together from one whole completion, or from the chunks of a stream."""
+        text = ""
+        tool_calls: list[dict[str, str]] = []
+        usage: dict[str, int] = {}
+        for part in parts:
+            usage = part.get("usage") or usage
+            for choice in part.get("choices") or []:
+                message = choice.get("message") or choice.get("delta") or {}
+                text += message.get("content") or ""
+                add_tool_calls(tool_calls, message.get("tool_calls") or [])
+        input_tokens = usage.get("prompt_tokens", 0)
+        # The total also counts thinking tokens, which are billed as output.
+        output_tokens = max(usage.get("total_tokens", 0) - input_tokens, 0)
+        return PassedReply(
+            text=text or (json.dumps(tool_calls) if tool_calls else ""),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=estimate_cost(self.settings, input_tokens, output_tokens),
+        )
+
+
+async def relay(
+    upstream: httpx.Response,
+    client_wants_usage: bool,
+    on_finished: Callable[[list[dict[str, Any]]], PassedReply],
+) -> AsyncIterator[str]:
+    """Hand on each line of a stream as it arrives, then report all of its chunks.
+
+    An async generator: FastAPI needs one to send a reply piece by piece.
+    """
+    chunks = []
+    try:
+        async for line in upstream.aiter_lines():
+            chunk = read_chunk(line)
+            if chunk is not None:
+                chunks.append(chunk)
+                # Some servers add a chunk with only the token counts, because we asked for it.
+                if not chunk.get("choices") and "usage" in chunk and not client_wants_usage:
+                    continue
+            yield line + "\n"
+        on_finished(chunks)
+    finally:
+        await upstream.aclose()

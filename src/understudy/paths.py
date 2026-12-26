@@ -7,17 +7,25 @@ from understudy.config import Config
 
 
 class Source(StrEnum):
-    """Where invoices come from: the generate command, or what the example agent saw."""
+    """Where inputs come from: the generate command, the example agent, or real calls."""
 
     PIPELINE = "pipeline"
     AGENT = "agent"
+    CALLS = "calls"
 
 
 def invoices_path(config: Config, source: Source = Source.PIPELINE) -> Path:
     """One source's invoices, with their answer keys."""
+    if source == Source.CALLS:
+        raise ValueError("Real calls have no answer keys. They are in calls_path.")
     if source == Source.AGENT:
         return config.pipeline.data_dir / "agent" / "invoices.jsonl"
     return config.pipeline.data_dir / "invoices.jsonl"
+
+
+def calls_path(config: Config) -> Path:
+    """Every real call: what the router answered, and logs added with understudy import."""
+    return config.pipeline.data_dir / "calls.jsonl"
 
 
 def spans_path(config: Config) -> Path:

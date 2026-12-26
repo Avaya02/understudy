@@ -71,3 +71,14 @@ def test_failed_calls_are_counted_and_not_cached(tmp_path: Path) -> None:
     assert traces[1].output == ""
     assert "server down" in traces[1].metadata["error"]
     assert len(read_jsonl(path, Trace)) == 2
+
+
+def test_a_cached_answer_takes_the_id_it_is_asked_for(tmp_path: Path) -> None:
+    [invoice] = generate_invoices(1, seed=1)
+    path = tmp_path / "traces.jsonl"
+    client = AnswerKeyClient([invoice])
+    run_model(JOB, client, "fake-id", [invoice], path)
+    [trace], _ = run_model(
+        JOB, client, "fake-id", [invoice.model_copy(update={"id": "real-1"})], path
+    )
+    assert (client.calls, trace.metadata["invoice_id"]) == (1, "real-1")

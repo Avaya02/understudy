@@ -21,6 +21,8 @@ base_url = "http://localhost:11434/v1"
 label = "Big model (Gemini 3.1 Flash-Lite)"
 provider = "gemini"
 model_id = "gemini-3.1-flash-lite"
+# Gemini's OpenAI-style address. The router sends the agent's other steps here unchanged.
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
 input_usd_per_million = 0.25
 output_usd_per_million = 1.50
 
@@ -83,6 +85,9 @@ heldout_layouts = ["L10", "L11", "L13"]
 workers = 1
 # Held-out invoices each model is scored on.
 eval_count = 150
+# The exam when there is no generator: an eval set's name, e.g. "real/reviewed" from
+# understudy review. Empty means the exam is the held-out layouts above.
+exam_set = ""
 # Share of curated examples kept back to watch for overfitting during training.
 validation_share = 0.1
 
@@ -108,6 +113,8 @@ gpu_usd_per_hour = 1.99
 min_checker_pass_rate = 0.75
 # Of the answers the checker accepts, the share that are fully right on held-out invoices.
 min_checker_precision = 0.95
+# The fewest exam invoices a score must rest on. A perfect score on six proves nothing.
+min_exam_size = 100
 
 [router]
 # The small model that should take over, and the big model it replaces and falls back to.
@@ -118,6 +125,9 @@ canary_share = 0.1
 # Safety switch: if fewer of the student's last 20 answers pass the checker than the go-live
 # bar's min_checker_pass_rate, the big model answers everything until a person clears it.
 safety_window = 20
+# Save the question and answer of every live call to data/calls.jsonl, to learn from later.
+# Turn this off if your calls hold personal data you may not keep.
+save_calls = true
 
 [agent]
 # The model the example agent's extract step calls. "router" goes through understudy serve.
@@ -147,3 +157,7 @@ tries_per_minute = 10
 sample_count = 8
 # Saved answers shown beside the student's live one: its base model, and the big model.
 compare_models = ["qwen-2b", "gemini"]
+# Why the safety switch last tripped, in a person's words, for readers of the public console.
+alert_note = """This was a test. The example agent was sent 80 wholesale-discount invoices, a style \
+the student had never seen, to find out whether the switch would catch it. It did, and every \
+rejected answer had already been replaced by the big model's."""

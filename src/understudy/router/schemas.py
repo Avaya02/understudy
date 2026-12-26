@@ -25,6 +25,8 @@ class RoutingInfo(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
     run_id: str = "live"  # a replay tags its requests so they can be counted apart
     mode: Mode
+    # False for the agent's other steps, which go straight to the big model.
+    trained_step: bool = True
     served_by: str  # "student" or "big"
     # The student answered first, the checker rejected it, and the big model answered instead.
     fallback: bool = False
@@ -59,22 +61,23 @@ class RouterStats(StrictModel):
     total_cost_usd: float = Field(ge=0)
 
 
-class WireMessage(BaseModel):
-    """One message in an OpenAI-style chat. Extra keys some clients send are ignored."""
-
-    model_config = ConfigDict(extra="ignore")
+class WireMessage(StrictModel):
+    """The answer, as one message of an OpenAI-style chat."""
 
     role: str
     content: str
 
 
 class ChatRequest(BaseModel):
-    """An OpenAI-style chat request. Only the messages matter to the router."""
+    """An OpenAI-style chat request. Every other key is kept too, so it can be passed on whole."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="allow")
 
     model: str = ""
-    messages: list[WireMessage] = Field(min_length=1)
+    messages: list[dict[str, JsonValue]] = Field(min_length=1)
+    tools: list[dict[str, JsonValue]] | None = None
+    stream: bool | None = None
+    stream_options: dict[str, JsonValue] | None = None
 
 
 class ChatChoice(StrictModel):
@@ -99,6 +102,24 @@ class ChatCompletion(StrictModel):
     choices: list[ChatChoice]
     usage: ChatUsage
     understudy: RoutingInfo
+
+
+class ChunkChoice(StrictModel):
+    index: int = 0
+    delta: WireMessage | dict[str, str] = Field(default_factory=dict)
+    finish_reason: str | None = None
+
+
+class ChatChunk(StrictModel):
+    """One piece of a streamed chat reply."""
+
+    id: str
+    object: str = "chat.completion.chunk"
+    created: int
+    model: str
+    choices: list[ChunkChoice]
+    usage: ChatUsage | None = None
+    understudy: RoutingInfo | None = None
 
 
 class FieldResult(StrictModel):
@@ -133,6 +154,8 @@ class Sample(StrictModel):
     text: str
     answer: dict[str, JsonValue]
     saved_answers: list[ModelAnswer]
+    # Picked because the checker rejects the student's answer to it, to show what happens then.
+    known_failure: bool = False
 
 
 class SampleSummary(StrictModel):
@@ -141,13 +164,16 @@ class SampleSummary(StrictModel):
     id: str
     layout_id: str
     text: str
+    known_failure: bool = False
 
 
 class TryRequest(StrictModel):
     """Either a sample's id or pasted invoice text."""
 
     sample_id: str | None = None
-    text: str | None = Field(default=None, max_length=10_000)
+    text: str | None = Field(
+        default=None, max_length=4_000
+    )  # more would not fit the small model's memory
     # True runs the student now, even when a saved answer to this sample exists.
     live: bool = False
 

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from pydantic import Field
 
 from understudy.config import Config
+from understudy.paths import Source
 from understudy.schemas import FailureCluster, GateVerdict, StrictModel
 
 NAME_PATTERN = re.compile(r"^(.*?)(?:-v(\d+))?$")
@@ -20,6 +21,7 @@ class ImproveRun(StrictModel):
 
     current: str
     candidate: str
+    source: Source = Source.AGENT
     traffic: int = Field(ge=0)
     rejected: int = Field(ge=0)
     clusters: list[FailureCluster]
@@ -78,13 +80,18 @@ def replace_setting(toml_text: str, key: str, value: str) -> str:
 
 def pull_request_body(run: ImproveRun, verdict: GateVerdict) -> str:
     """The evidence a person needs to decide on the merge."""
+    inputs = "the agent's invoices"
+    origin = "- Every invoice is synthetic."
+    if run.source == Source.CALLS:
+        inputs = "real calls"
+        origin = "- A person confirmed the answers to the real calls used as tests."
     lines = [
         f"`understudy improve` trained **{run.candidate}** on the failures of **{run.current}**, "
         "and it passed the eval gate. Merging points the router at it. Nothing changes until then.",
         "",
         "## What was failing",
         f"The checker rejected {run.rejected} of the {run.traffic} answers {run.current} gave to "
-        "the agent's invoices.",
+        f"{inputs}.",
         "",
         "| Failure | Rejected | Kept as tests | Left to learn from |",
         "| --- | ---: | ---: | ---: |",
@@ -106,13 +113,13 @@ def pull_request_body(run: ImproveRun, verdict: GateVerdict) -> str:
     lines += [
         "",
         "## How it was trained",
-        f"{run.train_examples} examples, {run.train_examples_from_traffic} of them from the "
-        "agent's invoices. The teacher wrote every answer and only answers that passed the "
+        f"{run.train_examples} examples, {run.train_examples_from_traffic} of them from "
+        f"{inputs}. The teacher wrote every answer and only answers that passed the "
         f"checker were used. GPU time {run.gpu_minutes:.0f} minutes, about "
         f"${run.gpu_cost_usd:.2f}.",
         "",
         "## Limits",
-        "- Every invoice is synthetic.",
+        origin,
         "- No tested invoice was trained on, but the new eval sets hold the same invoice styles "
         "as the new training examples. Styles never trained on are tested by the held-out exam.",
         "",

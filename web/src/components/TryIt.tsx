@@ -1,189 +1,246 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { FIELD_NAMES, fetchJson, seconds, serial, type SampleSummary, type TryResult } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { fetchJson, seconds, type SampleSummary, type TryResult } from "@/lib/api";
+import { readPartial, runLive } from "@/lib/liveAnswer";
 import { apiErrorMessage, useApi } from "@/lib/useApi";
+import { Fields, Verdict } from "./Answer";
 import { ArrowIcon, BackArrowIcon } from "./Icons";
 
-// Pick a held-out sample, run the student on it, and say in one line what the router would do.
+const MAX_CHARACTERS = 4000; // The API refuses more: it would not fit the small model's memory.
+const PASTED = "pasted";
+
+// Read a sample or pasted invoice: the saved answer shows at once, and a live run fills in as it is written.
 export function TryIt() {
   const samples = useApi<SampleSummary[]>("/api/samples");
+  const list = samples.status === "ready" ? samples.data : [];
   const [index, setIndex] = useState(0);
+  const [isPasting, setIsPasting] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, TryResult>>({});
-  const [running, setRunning] = useState(false);
+  const [written, setWritten] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const now = useClock(running);
+  const run = useRef<AbortController | null>(null);
 
-  const list = samples.status === "ready" ? samples.data : [];
-  const sample = list.length > 0 ? list[index % list.length] : null;
-  const result = sample ? (results[sample.id] ?? null) : null;
+  const sample = list[index] ?? null;
+  const running = written !== null;
+  const elapsed = useElapsed(running, startedAt);
+  const result = results[isPasting ? PASTED : (sample?.id ?? "")] ?? null;
+  const pasted = draft ?? sample?.text ?? "";
+  const failure = list.findIndex((item) => item.known_failure);
 
-  // The first run shows the saved answer at once. After that, a run is live.
-  const live = result !== null;
+  const sampleId = sample?.id;
+  useEffect(() => {
+    if (!sampleId) return;
+    let cancelled = false;
+    fetchJson<TryResult>("/api/try", { sample_id: sampleId })
+      .then((data) => {
+        if (data && !cancelled) setResults((previous) => ({ [sampleId]: data, ...previous }));
+      })
+      .catch((caught: Error) => {
+        if (!cancelled) setError(apiErrorMessage(caught));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sampleId]);
 
-  async function run() {
-    if (!sample || running) return;
-    setRunning(true);
-    setStartedAt(Date.now());
+  // Leaving the page stops the run, so the server is free for the next visitor.
+  useEffect(() => () => run.current?.abort(), []);
+
+  function stop() {
+    run.current?.abort();
+    run.current = null;
+    setWritten(null);
     setError(null);
-    try {
-      const data = await fetchJson<TryResult>("/api/try", { sample_id: sample.id, live });
-      if (data) setResults((previous) => ({ ...previous, [sample.id]: data }));
-    } catch (caught) {
-      setError(apiErrorMessage(caught as Error));
-    } finally {
-      setRunning(false);
-    }
   }
 
-  function step(by: number) {
+  function show(next: number, pasting = false) {
+    stop();
+    setIndex(next);
+    setIsPasting(pasting);
+  }
+
+  async function start() {
+    const controller = new AbortController();
+    const key = isPasting ? PASTED : sample!.id;
+    run.current = controller;
     setError(null);
-    setIndex((current) => (current + by + list.length) % list.length);
+    setWritten("");
+    setStartedAt(Date.now());
+    try {
+      const body = isPasting ? { text: pasted } : { sample_id: key };
+      const data = await runLive(body, setWritten, controller.signal);
+      setResults((previous) => ({ ...previous, [key]: data }));
+    } catch (caught) {
+      if (controller.signal.aborted) return;
+      setError(apiErrorMessage(caught as Error));
+    }
+    setWritten(null);
   }
 
   return (
     <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.02]">
-      <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3 sm:px-6">
-        <p className="text-[15px] text-text/60">
-          {sample ? (
-            <>
-              Invoice <span className="text-text">{serial(sample.id).replace("No. ", "")}</span>, a layout it never
-              trained on
-            </>
-          ) : (
-            "Sample invoice"
-          )}
-        </p>
-        <div className="flex gap-1">
-          <IconButton label="Previous invoice" onClick={() => step(-1)} disabled={list.length < 2 || running}>
-            <BackArrowIcon />
-          </IconButton>
-          <IconButton label="Next invoice" onClick={() => step(1)} disabled={list.length < 2 || running}>
-            <ArrowIcon />
-          </IconButton>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-white/10 px-5 py-3 sm:px-6">
+        <div className="flex gap-5 text-[15px]">
+          <Tab isOpen={!isPasting} onClick={() => show(index)}>
+            Samples
+          </Tab>
+          <Tab isOpen={isPasting} onClick={() => show(index, true)}>
+            Paste your own
+          </Tab>
         </div>
+        {!isPasting && list.length > 1 && (
+          <div className="flex items-center gap-1">
+            {failure >= 0 && failure !== index && (
+              <button
+                type="button"
+                onClick={() => show(failure)}
+                className="mr-3 py-2 text-[14px] text-text/60 underline decoration-white/25 underline-offset-4 hover:text-text"
+              >
+                Show one it gets wrong
+              </button>
+            )}
+            <span className="mr-2 text-[14px] text-text/60 tabular-nums">
+              {index + 1} of {list.length}
+            </span>
+            <IconButton label="Previous invoice" onClick={() => show((index - 1 + list.length) % list.length)}>
+              <BackArrowIcon />
+            </IconButton>
+            <IconButton label="Next invoice" onClick={() => show((index + 1) % list.length)}>
+              <ArrowIcon />
+            </IconButton>
+          </div>
+        )}
       </div>
 
       <div className="grid md:grid-cols-2">
-        <div className="max-h-[22rem] min-h-[14rem] overflow-auto border-b border-white/10 px-5 py-5 sm:px-6 md:border-r md:border-b-0">
-          {samples.status === "loading" && <p className="text-[15px] text-text/50">Loading invoices…</p>}
-          {samples.status === "error" && <p className="text-[15px] text-text/60">{samples.message}</p>}
-          {samples.status === "empty" && <p className="text-[15px] text-text/60">No sample invoices exported yet.</p>}
-          {sample && (
-            <pre className="font-mono text-[12.5px] leading-6 whitespace-pre-wrap text-text/75">{sample.text}</pre>
+        <div className="flex min-h-[16rem] flex-col border-b border-white/10 px-5 py-5 sm:px-6 md:border-r md:border-b-0">
+          {isPasting ? (
+            <>
+              <label htmlFor="pasted" className="text-[14px] leading-6 text-pretty text-text/60">
+                Paste an invoice, or change a number in this one and see if the checker notices. The text goes to the
+                demo server and is not saved.
+              </label>
+              <textarea
+                id="pasted"
+                value={pasted}
+                onChange={(event) => setDraft(event.target.value)}
+                maxLength={MAX_CHARACTERS}
+                disabled={running}
+                spellCheck={false}
+                className="mt-3 min-h-[22rem] flex-1 resize-none rounded-xl border border-white/10 bg-black/30 p-4 font-mono text-[12.5px] leading-6 text-text/85 disabled:opacity-60"
+              />
+            </>
+          ) : samples.status === "ready" && sample ? (
+            <>
+              <p className="text-[14px] leading-6 text-text/60">
+                {sample.known_failure
+                  ? "A wholesale discount invoice, a style it has never been taught."
+                  : "A layout it never trained on."}
+              </p>
+              <pre
+                tabIndex={0}
+                className="mt-3 max-h-[34rem] overflow-auto font-mono text-[12.5px] leading-6 whitespace-pre-wrap text-text/80"
+              >
+                {sample.text}
+              </pre>
+            </>
+          ) : (
+            <p className="text-[15px] leading-6 text-text/60">
+              {samples.status === "loading" && "Loading invoices…"}
+              {samples.status === "error" && samples.message}
+              {(samples.status === "empty" || samples.status === "ready") && "No sample invoices exported yet."}
+            </p>
           )}
         </div>
 
-        <div className="flex min-h-[14rem] flex-col justify-between gap-8 px-5 py-6 sm:px-6">
-          <Verdict result={result} running={running} elapsedMs={Math.max(0, now - startedAt)} error={error} />
+        <div className="flex flex-col px-5 md:min-h-[38rem] py-5 sm:px-6">
+          <div className="md:min-h-[5.5rem]" aria-live="polite">
+            {error && <p className="text-[15px] leading-6 text-text/75">{error}</p>}
+            {!error && running && <Progress hasStarted={written !== ""} elapsed={elapsed} />}
+            {!error && !running && result && <Verdict result={result} />}
+            {!error && !running && !result && isPasting && (
+              <p className="text-[15px] leading-6 text-pretty text-text/65">
+                Only the 2B model and the checker run on your text. The big model is never called from this page.
+              </p>
+            )}
+          </div>
           <button
             type="button"
-            onClick={run}
-            disabled={!sample || running}
-            className="self-start rounded-full bg-text px-6 py-3 text-[15px] font-medium text-bg transition-opacity hover:opacity-85 disabled:opacity-40"
+            onClick={running ? stop : start}
+            disabled={!running && (isPasting ? !pasted.trim() : !sample)}
+            className={`mt-4 self-start rounded-full px-6 py-3 text-[15px] font-medium transition-opacity disabled:opacity-40 ${
+              running ? "border border-white/20 hover:border-white/40" : "bg-text text-bg hover:opacity-85"
+            }`}
           >
-            {running ? "Reading…" : result ? "Run it live now" : "Run the 2B model"}
+            {running ? "Stop" : isPasting ? "Read this invoice" : "Run it live"}
           </button>
+          {(running || result) && (
+            <div className="mt-5">
+              <Fields
+                answer={running ? readPartial(written) : (result?.student.extraction ?? {})}
+                checks={running ? null : (result?.student.fields ?? [])}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function Verdict({
-  result,
-  running,
-  elapsedMs,
-  error,
-}: {
-  result: TryResult | null;
-  running: boolean;
-  elapsedMs: number;
-  error: string | null;
-}) {
-  if (error) return <p className="text-[16px] leading-7 text-text/70">{error}</p>;
-  if (running) {
-    return (
-      <p className="text-[16px] leading-7 text-text/70">
-        The 2B model is reading the invoice on a small server with no GPU, so give it a minute or two… {seconds(elapsedMs)}
-      </p>
-    );
-  }
-  if (!result) {
-    return (
-      <p className="text-[16px] leading-7 text-text/60">
-        Run the small model on this invoice. A checker reviews its answer before anything is served.
-      </p>
-    );
-  }
-
-  const student = result.student;
-  const flagged = student.fields.filter((field) => !field.checker_passed);
-  const missed = student.fields.filter((field) => field.checker_passed && field.correct === false);
+function Progress({ hasStarted, elapsed }: { hasStarted: boolean; elapsed: number }) {
   return (
     <div>
-      <p className="flex items-center gap-2.5 text-[22px] font-medium tracking-tight">
-        <span className={`size-2 rounded-full ${student.passed ? "bg-emerald-400" : "bg-amber-400"}`} />
-        {student.passed ? "Answered by the 2B model" : "Handed to the big model"}
+      <p className="text-[20px] font-medium tracking-tight">
+        {hasStarted ? "Writing the answer" : "Reading the invoice"}
+        <span aria-hidden className="ml-3 text-[15px] font-normal text-text/60 tabular-nums">
+          {seconds(elapsed)}
+        </span>
       </p>
-      <p className="mt-3 text-[16px] leading-7 text-text/65">
-        {student.passed
-          ? `Every field passed the checker, so the small model's answer is served. ${
-              student.cached ? "This answer is saved from its exam. Run it live to watch it work." : `It took ${seconds(student.latency_ms)}, live.`
-            }`
-          : `The checker caught a problem in ${flagged.map((field) => FIELD_NAMES[field.field]).join(", ")}: ${flagged[0]?.reason ?? "invalid answer"}. So the router hands this one to the big model instead.`}
-        {missed.length > 0 && ` The answer key shows ${FIELD_NAMES[missed[0].field]} is wrong; the checker missed it.`}
+      <p className="mt-2 text-[15px] leading-6 text-pretty text-text/65">
+        This demo runs on a small server with no GPU, so it takes a minute or two. The checker looks at the answer once
+        it is finished.
       </p>
-      <details className="mt-4 text-[14px] text-text/50">
-        <summary className="cursor-pointer hover:text-text/80">Show the JSON</summary>
-        <pre className="mt-3 max-h-60 overflow-auto rounded-xl bg-black/40 p-4 font-mono text-[12px] leading-5 text-text/75">
-          {prettyJson(student.output)}
-        </pre>
-      </details>
     </div>
   );
 }
 
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled: boolean;
-  children: React.ReactNode;
-}) {
+function Tab({ isOpen, onClick, children }: { isOpen: boolean; onClick: () => void; children: string }) {
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-pressed={isOpen}
       onClick={onClick}
-      disabled={disabled}
-      className="grid size-9 place-items-center rounded-full border border-white/10 text-text/70 transition-colors hover:border-white/25 hover:text-text disabled:opacity-30"
+      className={`py-2 transition-colors ${isOpen ? "text-text" : "text-text/55 hover:text-text"}`}
     >
       {children}
     </button>
   );
 }
 
-function prettyJson(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="grid size-10 place-items-center rounded-full border border-white/10 text-text/70 transition-colors hover:border-white/25 hover:text-text"
+    >
+      {children}
+    </button>
+  );
 }
 
-// Ticks every 100 ms while active, so the wait shows a live timer.
-function useClock(active: boolean): number {
+// Milliseconds since the run started, updated ten times a second while it runs.
+function useElapsed(active: boolean, startedAt: number): number {
   const [now, setNow] = useState(0);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setNow(Date.now()), 100);
     return () => clearInterval(timer);
   }, [active]);
-  return now;
+  return Math.max(0, now - startedAt);
 }

@@ -78,11 +78,11 @@ flowchart LR
 
    A student answer the checker rejects is never served; the big model answers instead.
    In canary and full mode a **safety switch** watches the student's last 20 answers. If fewer than 75% pass the checker, the big model takes over everything and an alert is logged. Only a person can turn the student back on.
-8. **Demo.** A landing page with a live try-it, and a read-only console at `/console`.
+8. **Demo.** A landing page where you can watch the student read a sample or your own text, and a read-only console at `/console`.
 
 ### Learning from real traffic
 
-An example accounts-payable agent, built with LangGraph, calls the router for its extraction step and records every step with OpenTelemetry. One command then closes the loop:
+An example accounts-payable agent, built with LangGraph, sends its model calls through the router and records every step with OpenTelemetry. One command then closes the loop:
 
 ```bash
 uv run understudy improve
@@ -121,6 +121,9 @@ The rest of the pipeline:
 | `understudy report` | Prints the report card and the go-live verdict |
 | `understudy serve --mode shadow` | Starts the router and the demo API on port 8000 |
 | `understudy replay --requests 1000` | Sends fresh invoices through the router and records agreement and fallback |
+| `understudy import my-logs.jsonl` | Adds calls from your own logs |
+| `understudy scan` | Ranks an agent's steps by cost and by whether a small model could take them over |
+| `understudy review --count 100` | A person confirms or corrects real answers, which become the exam |
 | `understudy agent --count 20` | Runs the example agent on fresh invoices, through the router |
 | `understudy ingest` | Turns the agent's OpenTelemetry spans into traces |
 | `understudy mine` | Finds and names failure clusters, and saves each as an eval set |
@@ -149,11 +152,71 @@ reply = client.chat.completions.create(
 )
 ```
 
-Each reply carries an extra `understudy` object: who answered, whether it fell back, which fields failed the checker, and the cost.
+Send your whole agent through it, not only the step you want to replace:
+
+| The call | What the router does |
+| --- | --- |
+| The trained step: one question with the job's exact prompt, no tools | Routes it by mode, checks the answer, and adds an `understudy` object to the reply: who answered, whether it fell back, which fields failed, and the cost |
+| Anything else: other prompts, tools, images, longer conversations | Passes it to the big model unchanged, apart from the model name, and passes the reply back. The student never sees it, and it never counts towards the safety switch |
+
+Both can be streamed. The trained step's answer arrives in one piece, because the checker must see all of it before it is served.
+
+Every live question and answer is saved to `data/calls.jsonl`, so you can learn from it later. Set `save_calls = false` in `understudy.toml` if your calls hold personal data you may not keep.
+
+If your big model is Gemini, note that it ends a streamed tool call with `finish_reason: "stop"`, not `"tool_calls"`. The router does not change that.
+
+## Find the step worth replacing
+
+Send your agent's calls through the router, or import its log, then ask which step to start with:
+
+```bash
+uv run understudy scan
+```
+
+`scan` groups the calls into steps by their instructions, adds up what each one costs, and gives a verdict:
+
+| Verdict | What the step's answers look like |
+| --- | --- |
+| good fit | Every value is copied from the input or picked from a short list, so rules can check it |
+| maybe | At least half of the fields are like that, and the rest are free text |
+| keep the big model | Mostly free text, a choice of tools, or a continuing conversation |
+| too few calls | Fewer than 10, so there is no pattern to see |
+| has a student | The trained step, when the student is already answering it |
+
+It uses fixed rules and calls no model, so it is free and gives the same answer every time. It is a guess from the log: it says what is worth trying, and only an eval on confirmed answers proves it.
+
+The example agent has three model steps to try it on: reading the invoice, filing it under an expense category, and writing the reviewer a note.
+
+To import a whole agent's log, give each line the `messages` it sent, in the OpenAI format, plus the `output`. Add `tools` if the call offered any, and `cost_usd` if you know it. Without a cost, the call is priced as if your big model had answered.
 
 ## Bring your own logs
 
-Traces are the kit's input format: JSONL, one call per line.
+Real calls have no answer key, so a person confirms a small sample, and that sample becomes the exam.
+
+```bash
+uv run understudy import my-logs.jsonl       # or collect calls with: understudy serve
+uv run understudy review --count 100         # confirm or correct answers: your exam
+uv run understudy teach --source calls       # the teacher answers the rest
+uv run understudy check && uv run understudy curate
+uv run understudy eval --model student --set real/reviewed
+```
+
+`curate` writes the training set for `understudy train`. No confirmed call is ever trained on, and no call that was trained on is ever offered for review.
+
+A log of one step is JSONL, one call per line. Only `input` is required. `output` may be text or JSON, and unknown keys are ignored:
+
+```json
+{"input": "TAX INVOICE\nInvoice No.: INV/2026-27/0042\n…", "output": {"invoice_number": "INV/2026-27/0042"}, "model": "your-big-model"}
+```
+
+Later, `understudy improve --source calls` finds what the student gets wrong on real calls. `understudy review --failed` then has a person confirm up to half of those as tests, and the rest are left to learn from.
+
+- **No generator for your job?** Set `exam_set = "real/reviewed"` in `understudy.toml`, and the confirmed calls become the exam for `eval`, `report` and `gate`.
+- **Confirm at least 100.** The go-live bar refuses a smaller exam (`min_exam_size`): a perfect score on six calls proves nothing.
+- **Try not to skip the hard ones.** Skipping makes every score look better than it is.
+- **Reviewers start from the logged answer**, so a mistake they miss counts as right.
+
+Internally every call is kept in one format, a trace, which is also what `teach` and `eval` write:
 
 ```json
 {
@@ -170,9 +233,7 @@ Traces are the kit's input format: JSONL, one call per line.
 }
 ```
 
-`input` is the text the model saw and `output` is its raw reply. `metadata` is optional.
-
-**Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models.
+**Before training on another provider's outputs, check its terms.** Several, including Gemini's, forbid using outputs to build competing models. Understudy trains only on the teacher's answers, never on the ones in your logs.
 
 ## Add your own job
 
@@ -187,7 +248,7 @@ Nothing outside `src/understudy/jobs/` knows what an invoice is. A job is one fo
 
 Then point `job` in `understudy.toml` at the folder. [`tests/jobs/test_base.py`](tests/jobs/test_base.py) runs a second job, sorting support tickets, through checking, scoring, curation and the router's checks. No model has been trained for a second job yet.
 
-It fits jobs with a structured answer that rules can check. It does not fit open-ended writing. You also need an exam: a few hundred real examples with answers a person has confirmed.
+It fits jobs with a structured answer that rules can check. It does not fit open-ended writing. You also need an exam: real examples with answers a person has confirmed, which `understudy review` collects.
 
 ## Full report card
 
@@ -242,13 +303,16 @@ Go-live bar for student v3, from `understudy.toml`:
 - The rule that item names must be printed in full was written after seeing exam mistakes, so 100% precision on today's exam is not a blind result.
 - **The go-live bar was written after the first training run, not before as planned.** The thresholds are reasonable, but they were not fixed blind.
 - **Student v3 cannot read wholesale-discount invoices.** It failed 66 of 80, and one of one in a batch-and-expiry style. The checker rejected those answers, so they cost a Gemini call, not a wrong invoice.
+- **No student has been trained on imported or saved calls yet.** The steps up to the training set have run on synthetic invoices standing in for a company's log. The GPU step has not.
+- `scan` judges a step only by the shape of its answers. It cannot tell whether a small model would get them right, or whether a picked category is the correct one.
+- Real calls carry no layout label unless the log gives one, so an exam made from them tests familiar styles, not new ones.
 - Retraining can undo an earlier fix, as v4 did. Each student was trained once, so small differences between versions may be chance.
 - `improve` has not opened a real pull request yet, because v4 lost. That step has only run in tests.
 - Failure mining can split one problem into several groups: the discount failures became seven groups with near-identical names.
 
 ## Deploy
 
-`understudy demo-export` writes everything the public demo serves to `demo-data/`, including its settings. The public server runs only the student, never the big model.
+`understudy demo-export` writes everything the public demo serves to `demo-data/`, including its settings. The public server runs only the student, never the big model. The scan is included only when every saved call came from the example agent, so nothing from your own calls is published.
 
 - **API:** `docker-compose.yml` starts the API and Ollama, and downloads the student from Hugging Face the first time. In Coolify, create a Docker Compose resource from this repo and give the `api` service a domain on port 8000. It needs no GPU and about 4 GB of free memory.
 - **Web:** deploy `web/` to Vercel with `NEXT_PUBLIC_API_URL` set to the API's address, then add the page's address to `allowed_origins` in `understudy.toml` and run `understudy demo-export` again.

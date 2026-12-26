@@ -27,7 +27,7 @@ class FakeRouter:
             if user_prompt.endswith(invoice.text):
                 reply = invoice.answer.model_dump_json()
                 return ModelResponse(reply, 900, 300, 25, 0.0, answered_by="student")
-        raise ModelError("unknown invoice")
+        return ModelResponse('{"category": "Furniture"}', 90, 10, 5, 0.1, answered_by="gemini")
 
 
 def write_spans(path: Path, fail: bool = False) -> list[SpanRecord]:
@@ -46,13 +46,13 @@ def write_spans(path: Path, fail: bool = False) -> list[SpanRecord]:
     return read_jsonl(path, SpanRecord)
 
 
-def test_one_trace_per_model_call(tmp_path: Path) -> None:
+def test_only_the_trained_step_becomes_traces(tmp_path: Path) -> None:
     spans = write_spans(tmp_path / "spans.jsonl")
     traces, summary = ingest_spans(JOB, spans)
     assert len(traces) == 2
-    assert summary.model_calls == 2
-    # Each invoice: the agent's root, extract, chat, validate and approve.
-    assert summary.spans == 10
+    assert (summary.model_calls, summary.other_steps) == (4, 2)
+    # Each invoice: the root, four steps and two model calls.
+    assert summary.spans == 14
 
 
 def test_trace_input_is_the_invoice_text_and_output_the_reply(tmp_path: Path) -> None:

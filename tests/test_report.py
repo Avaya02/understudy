@@ -118,3 +118,12 @@ def test_a_frozen_exam_also_needs_checker_precision() -> None:
     )
     imprecise = ready.model_copy(update={"checker_precision": 0.9})
     assert go_live_verdict(ready, bar, {"frozen/exam-v1": imprecise}).passed is False
+
+
+def test_a_perfect_score_on_a_tiny_exam_does_not_clear_the_bar() -> None:
+    perfect = make_score("student", 1.0).model_copy(
+        update={"checker_pass_rate": 1.0, "checker_precision": 1.0, "invoices_scored": 6}
+    )
+    verdict = go_live_verdict(perfect, GoLiveSettings(min_exam_size=100))
+    assert verdict.passed is False
+    assert verdict.checks[-1].name == "Exam size, 6 of 100 needed"

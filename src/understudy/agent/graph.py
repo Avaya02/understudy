@@ -1,6 +1,7 @@
 """An accounts-payable agent built with LangGraph: read an invoice, check it, approve or review.
 
-Reading the invoice is the one narrow job the agent pays a model for. Everything else is rules.
+It pays a model three times: to read the invoice, to file an approved one under a category, and
+to write the reviewer a note about a rejected one. Whether to approve is decided by rules alone.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +14,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from opentelemetry.trace import Tracer
 
+from understudy.agent.steps import (
+    CATEGORY_PROMPT,
+    NOTE_PROMPT,
+    category_question,
+    note_question,
+    read_category,
+    read_note,
+)
 from understudy.agent.tracing import default_tracer
 from understudy.jobs.gst_invoice.checker import check_extraction
 from understudy.jobs.gst_invoice.job import JOB
@@ -38,6 +47,9 @@ class AgentState(TypedDict, total=False):
     read_error: str
     problems: list[str]  # every reason a person must look before this invoice is paid
     decision: Decision
+    category: str  # approved invoices only
+    review_note: str  # invoices sent to review only
+    later_cost_usd: float  # the category or the note; reading the invoice is in response
 
 
 @dataclass
@@ -88,6 +100,30 @@ class PayablesAgent:
             problems.append(f"invoice {extraction.invoice_number} from this seller is already paid")
         return problems
 
+    def categorize(self, state: AgentState) -> AgentState:
+        """Ask the model which expense category a clean invoice belongs to."""
+        with self.tracer.start_as_current_span("categorize") as span:
+            question = category_question(state["extraction"])
+            response = self.client.complete(CATEGORY_PROMPT, question)
+            category = read_category(response.text)
+            span.set_attribute("understudy.category", category)
+            return {
+                "category": category,
+                "later_cost_usd": response.cost_usd,
+            }
+
+    def write_note(self, state: AgentState) -> AgentState:
+        """Ask the model to explain to the reviewer why this invoice was held."""
+        with self.tracer.start_as_current_span("write_note") as span:
+            question = note_question(state["extraction"], state["problems"])
+            response = self.client.complete(NOTE_PROMPT, question)
+            note = read_note(response.text, state["problems"])
+            span.set_attribute("understudy.review_note", note)
+            return {
+                "review_note": note,
+                "later_cost_usd": response.cost_usd,
+            }
+
     def approve(self, state: AgentState) -> AgentState:
         """Record the invoice as paid, so the same invoice sent again is caught."""
         with self.tracer.start_as_current_span("approve"):
@@ -102,22 +138,26 @@ class PayablesAgent:
 
 
 def next_step(state: AgentState) -> str:
-    """After validate: a clean invoice is approved, anything else goes to review."""
+    """After validate: a clean invoice is filed and approved, anything else goes to review."""
     if state["problems"]:
-        return "review"
-    return "approve"
+        return "write_note"
+    return "categorize"
 
 
 def build_graph(agent: PayablesAgent) -> CompiledStateGraph:
-    """Wire the steps together: extract, validate, then approve or review."""
+    """Wire the steps together: extract, validate, then file and approve, or explain and hold."""
     builder = StateGraph(AgentState)
     builder.add_node("extract", agent.extract)
     builder.add_node("validate", agent.validate)
+    builder.add_node("categorize", agent.categorize)
     builder.add_node("approve", agent.approve)
+    builder.add_node("write_note", agent.write_note)
     builder.add_node("review", agent.send_to_review)
     builder.add_edge(START, "extract")
     builder.add_edge("extract", "validate")
-    builder.add_conditional_edges("validate", next_step, ["approve", "review"])
+    builder.add_conditional_edges("validate", next_step, ["categorize", "write_note"])
+    builder.add_edge("categorize", "approve")
+    builder.add_edge("write_note", "review")
     builder.add_edge("approve", END)
     builder.add_edge("review", END)
     return builder.compile()

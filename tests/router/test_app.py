@@ -1,5 +1,8 @@
+import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 
 from understudy.config import Config, DemoSettings, ModelSettings, PipelineSettings
@@ -12,6 +15,7 @@ from understudy.router.demo import SAMPLES_FILE, build_samples
 from understudy.router.modes import Router
 from understudy.router.replay import save_stats
 from understudy.router.schemas import Mode, RouterStats
+from understudy.scan import SCAN_FILE, ScanReport
 from understudy.schemas import ModelScore, Trace
 from understudy.traces import write_jsonl
 
@@ -30,6 +34,13 @@ class FakeClient:
         if self.fail:
             raise ModelError(f"{self.name} is down")
         return ModelResponse(GOOD_REPLY, 100, 50, 10, 0.0)
+
+    async def astream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+        self.calls += 1
+        yield GOOD_REPLY[:20]
+        if self.fail:
+            raise ModelError(f"{self.name} is down at http://internal")
+        yield GOOD_REPLY[20:]
 
 
 def make_config(tmp_path: Path, tries_per_minute: int = 10) -> Config:
@@ -56,27 +67,6 @@ def chat_body() -> dict:
             {"role": "user", "content": JOB.user_prompt(INVOICE.text)},
         ],
     }
-
-
-def test_chat_completion_serves_student_and_logs(tmp_path: Path) -> None:
-    config = make_config(tmp_path)
-    client = make_client(config, FakeClient("student"))
-    response = client.post(
-        "/v1/chat/completions", json=chat_body(), headers={"x-understudy-run": "r1"}
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["choices"][0]["message"]["content"] == GOOD_REPLY
-    assert body["model"] == "student"
-    assert body["understudy"]["served_by"] == "student"
-    log = (tmp_path / "runs" / "router" / "requests.jsonl").read_text()
-    assert '"run_id":"r1"' in log
-
-
-def test_chat_completion_needs_a_user_message(tmp_path: Path) -> None:
-    client = make_client(make_config(tmp_path), FakeClient("student"))
-    body = {"messages": [{"role": "system", "content": "Extract."}]}
-    assert client.post("/v1/chat/completions", json=body).status_code == 422
 
 
 def test_demo_only_refuses_chat_completions(tmp_path: Path) -> None:
@@ -126,6 +116,46 @@ def test_try_is_rate_limited(tmp_path: Path) -> None:
 def test_try_reports_a_down_student(tmp_path: Path) -> None:
     client = make_client(make_config(tmp_path), FakeClient("student", fail=True), mode=None)
     assert client.post("/api/try", json={"text": INVOICE.text}).status_code == 503
+
+
+def read_lines(response: httpx.Response) -> list[dict]:
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_live_try_sends_the_answer_as_written_then_checked(tmp_path: Path) -> None:
+    client = make_client(make_config(tmp_path), FakeClient("student"), mode=None)
+    lines = read_lines(client.post("/api/try/stream", json={"text": INVOICE.text}))
+    assert "".join(line["text"] for line in lines[:-1]) == GOOD_REPLY
+    result = lines[-1]["result"]
+    assert result["student"]["passed"] is True
+    assert result["student"]["cached"] is False
+    assert result["answer"] is None
+
+
+def test_live_try_ends_with_a_safe_message_when_the_student_dies(tmp_path: Path) -> None:
+    client = make_client(make_config(tmp_path), FakeClient("student", fail=True), mode=None)
+    lines = read_lines(client.post("/api/try/stream", json={"text": INVOICE.text}))
+    assert list(lines[-1]) == ["error"]
+    assert "internal" not in lines[-1]["error"]
+
+
+def test_live_try_is_rate_limited_and_checks_its_input(tmp_path: Path) -> None:
+    client = make_client(make_config(tmp_path, tries_per_minute=1), FakeClient("student"))
+    assert client.post("/api/try/stream", json={"text": "  "}).status_code == 422
+    codes = []
+    for _ in range(2):
+        codes.append(client.post("/api/try/stream", json={"text": INVOICE.text}).status_code)
+    assert codes == [200, 429]
+
+
+def test_scan_is_404_until_it_exists(tmp_path: Path) -> None:
+    client = make_client(make_config(tmp_path), FakeClient("student"), mode=None)
+    assert client.get("/api/scan").status_code == 404
+    path = tmp_path / "runs" / SCAN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    report = ScanReport(calls=0, cost_usd=0, estimated_costs=0, steps=[])
+    path.write_text(report.model_dump_json(), encoding="utf-8")
+    assert client.get("/api/scan").json()["steps"] == []
 
 
 def test_report_and_stats_are_404_until_they_exist(tmp_path: Path) -> None:

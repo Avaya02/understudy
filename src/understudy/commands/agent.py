@@ -26,6 +26,8 @@ from understudy.traces import read_jsonl, write_jsonl
 
 # A seed no other command uses, so the agent sees invoices it was never trained or scored on.
 AGENT_SEED = 2
+# Read it, then either file it or write a note about it.
+MODEL_CALLS_PER_INVOICE = 2
 
 
 def agent_command(count: int = 20, model: str = "", layout: str = "", yes: bool = False) -> None:
@@ -53,7 +55,7 @@ def agent_command(count: int = 20, model: str = "", layout: str = "", yes: bool 
     print_summary(results, model_name, time.perf_counter() - started)
     console.print(
         f"Wrote spans to {spans_path(config)} and the invoices, with answer keys for grading "
-        f"only, to {invoices_path(config, Source.AGENT)}. Next: understudy ingest"
+        f"only, to {invoices_path(config, Source.AGENT)}. Next: understudy scan, or ingest"
     )
 
 
@@ -86,7 +88,7 @@ def save_agent_invoices(config: Config, invoices: list[Invoice]) -> None:
 def worst_case_cost(config: Config, model_name: str, count: int) -> float:
     """The most a run can spend: through the router, every invoice may reach the big model."""
     paid_model = config.router.big_model if model_name == "router" else model_name
-    return estimate_replay_cost(count, paid_model)
+    return estimate_replay_cost(count * MODEL_CALLS_PER_INVOICE, paid_model)
 
 
 def run_all(
@@ -120,7 +122,14 @@ def first_problem(problems: list[str]) -> str:
 def decisions_table(invoices: list[Invoice], results: list[AgentState]) -> Table:
     """One row per invoice: the decision, who answered, how long it took and why."""
     table = Table(title="What the agent decided")
-    for column in ["Invoice", "Layout", "Decision", "Answered by", "Seconds", "Why a person"]:
+    for column in [
+        "Invoice",
+        "Layout",
+        "Decision",
+        "Answered by",
+        "Seconds",
+        "Category, or why a person",
+    ]:
         table.add_column(column, justify="right" if column == "Seconds" else "left")
     for invoice, state in zip(invoices, results, strict=True):
         response = state["response"]
@@ -129,7 +138,7 @@ def decisions_table(invoices: list[Invoice], results: list[AgentState]) -> Table
         else:
             decision = "[yellow]review[/yellow]"
         seconds = f"{response.latency_ms / 1000:.1f}"
-        why = first_problem(state["problems"])
+        why = state.get("category") or first_problem(state["problems"])
         table.add_row(invoice.id, invoice.layout_id, decision, response.answered_by, seconds, why)
     return table
 
@@ -137,13 +146,13 @@ def decisions_table(invoices: list[Invoice], results: list[AgentState]) -> Table
 def print_summary(results: list[AgentState], model_name: str, seconds: float) -> None:
     """What the run read, decided and cost, in one paragraph."""
     approved = sum(1 for state in results if state["decision"] == Decision.APPROVED)
-    cost = sum(state["response"].cost_usd for state in results)
+    cost = sum(state["response"].cost_usd + state["later_cost_usd"] for state in results)
     answer_counts = Counter(state["response"].answered_by or model_name for state in results)
     answered = ", ".join(f"{name} {count}" for name, count in answer_counts.most_common())
     console.print(
         f"Ran the agent on {len(results)} fresh synthetic invoices via {model_name}. "
         f"Approved {approved}, sent {len(results) - approved} to a person. "
-        f"Answered by: {answered}. Took {seconds:.1f}s, cost ${cost:.4f}."
+        f"Invoices read by: {answered}. Took {seconds:.1f}s, cost ${cost:.4f}."
     )
 
 
@@ -160,7 +169,8 @@ def ingest_command() -> None:
     by_model = ", ".join(f"{name} {count}" for name, count in answered.most_common())
     console.print(
         f"Read {summary.spans} spans: {summary.model_calls} model calls, "
-        f"{summary.failed_calls} failed, {summary.without_content} without messages. "
+        f"{summary.failed_calls} failed, {summary.without_content} without messages, "
+        f"{summary.other_steps} from the agent's other steps. "
         f"Wrote {len(traces)} traces to {traces_path(config, 'agent')} (answered by: {by_model}) "
         f"in {time.perf_counter() - started:.1f}s, cost $0. "
         "Next: understudy check --model agent"

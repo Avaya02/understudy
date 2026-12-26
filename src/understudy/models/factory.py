@@ -8,11 +8,18 @@ from understudy.models.openai_compat import OpenAICompatClient
 from understudy.models.rules import RulesClient
 
 
+def api_key_for(name: str, config: Config) -> str:
+    """The API key a model needs, or an empty string for a local model."""
+    if config.get_model(name).provider == "gemini":
+        return get_secret("GEMINI_API_KEY")
+    return ""
+
+
 def build_client(name: str, config: Config) -> ModelClient:
     """Return a ready client for the named model."""
     settings = config.get_model(name)
     if settings.provider == "gemini":
-        return GeminiClient(name, settings, get_secret("GEMINI_API_KEY"))
+        return GeminiClient(name, settings, api_key_for(name, config))
     if settings.provider == "regex":
         job = load_job(config.job)
         if job.baseline is None:
@@ -27,5 +34,5 @@ def build_async_client(name: str, config: Config) -> AsyncModelClient:
     if settings.provider == "regex":
         raise ConfigError(f"'{name}' is the regex baseline and cannot sit behind the router.")
     if settings.provider == "gemini":
-        return GeminiClient(name, settings, get_secret("GEMINI_API_KEY"))
+        return GeminiClient(name, settings, api_key_for(name, config))
     return OpenAICompatClient(name, settings)

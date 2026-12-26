@@ -1,11 +1,14 @@
 """The interface every model client follows, plus shared helpers."""
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Protocol
 
 from understudy.config import ModelSettings
 
 TOKENS_PER_MILLION = 1_000_000
+# How the router tells a caller what a passed-on call cost, since the reply itself is unchanged.
+COST_HEADER = "x-understudy-cost-usd"
 
 
 class ModelError(Exception):
@@ -42,6 +45,14 @@ class AsyncModelClient(Protocol):
 
     async def acomplete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
         """Send one prompt without blocking and return the model's reply."""
+        ...
+
+
+class StreamingModelClient(AsyncModelClient, Protocol):
+    """A client that can also hand over its reply while it is still being written."""
+
+    def astream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+        """Yield the reply piece by piece."""
         ...
 
 

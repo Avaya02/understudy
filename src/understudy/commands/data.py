@@ -5,10 +5,16 @@ from collections import Counter
 
 from rich.table import Table
 
-from understudy.commands.shared import console, load_invoices, run_with_progress, stop
+from understudy.commands.shared import console, load_inputs, run_with_progress, stop
 from understudy.config import Config, load_config
 from understudy.curate import CurateError, curate
-from understudy.eval_sets import known_invoices, reserved_texts, training_invoices
+from understudy.eval_sets import (
+    REVIEWED,
+    eval_set_names,
+    known_invoices,
+    reserved_texts,
+    training_invoices,
+)
 from understudy.evaluate import CheckTally, check_traces
 from understudy.jobs.base import load_job
 from understudy.paths import Source, checked_path, curated_dir, invoices_path, traces_path
@@ -70,8 +76,11 @@ def teach_command(
 ) -> None:
     """Run the teacher on every invoice that may be trained on, and save each answer."""
     config = load_config()
+    if source == Source.CALLS and REVIEWED not in eval_set_names(config):
+        # Once a call is trained on it can never be a fair test, so the exam comes first.
+        stop("Choose the exam before training on real calls.", "Run: understudy review")
     invoices = training_invoices(
-        load_invoices(config, source), config.pipeline.heldout_layouts, reserved_texts(config)
+        load_inputs(config, source), config.pipeline.heldout_layouts, reserved_texts(config)
     )
     if limit:
         invoices = invoices[:limit]

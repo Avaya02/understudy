@@ -9,11 +9,13 @@ from understudy.report import load_latest_report
 from understudy.router.demo import (
     RateLimiter,
     build_samples,
+    known_failures,
     load_samples,
     make_answer,
     server_settings,
     write_snapshot,
 )
+from understudy.scan import SCAN_FILE
 from understudy.schemas import Report, Trace
 from understudy.traces import append_jsonl
 
@@ -107,3 +109,31 @@ def test_server_settings_point_at_the_snapshot_and_the_ollama_container() -> Non
     config = Config.model_validate(tomllib.loads(server_settings(real, Path("demo-data"))))
     assert config.pipeline.runs_dir == Path("demo-data")
     assert config.get_model(config.router.student).base_url == "http://ollama:11434/v1"
+
+
+def test_known_failures_are_the_answers_the_checker_rejects(tmp_path: Path) -> None:
+    good, bad = generate_invoices(2, seed=6)
+    replies = {good.id: good.answer, bad.id: bad.answer.model_copy(update={"igst": "1.23"})}
+    for invoice in [good, bad]:
+        trace = Trace(
+            model="student",
+            input=invoice.text,
+            output=replies[invoice.id].model_dump_json(),
+            latency_ms=1,
+            input_tokens=1,
+            output_tokens=1,
+            cost_usd=0,
+            metadata={"invoice_id": invoice.id},
+        )
+        append_jsonl(tmp_path / "student.jsonl", trace)
+    assert known_failures(JOB, [good, bad], tmp_path, "student") == [bad]
+
+
+def test_the_scan_is_published_only_when_asked(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    (runs_dir / SCAN_FILE).write_text("{}", encoding="utf-8")
+    write_snapshot([], runs_dir, tmp_path / "public")
+    assert not (tmp_path / "public" / SCAN_FILE).exists()
+    write_snapshot([], runs_dir, tmp_path / "public", with_scan=True)
+    assert (tmp_path / "public" / SCAN_FILE).exists()

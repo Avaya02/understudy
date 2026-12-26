@@ -48,6 +48,7 @@ class IngestSummary:
     model_calls: int = 0
     failed_calls: int = 0
     without_content: int = 0
+    other_steps: int = 0
 
 
 def message_text(messages_json: str) -> str:
@@ -93,8 +94,14 @@ def span_to_trace(job: Job, span: SpanRecord, invoice_id: str) -> Trace:
     )
 
 
+def is_trained_step(job: Job, span: SpanRecord) -> bool:
+    """True when a call used the job's own instructions, or did not record any."""
+    recorded = span.attributes.get("gen_ai.system_instructions")
+    return recorded is None or json.loads(str(recorded))[0]["content"] == job.system_prompt()
+
+
 def ingest_spans(job: Job, spans: list[SpanRecord]) -> tuple[list[Trace], IngestSummary]:
-    """Keep the successful model calls that recorded their messages, in the order they ran."""
+    """Keep the trained step's successful calls that recorded their messages, oldest first."""
     summary = IngestSummary(spans=len(spans))
     invoice_ids = invoice_ids_by_trace(spans)
     traces = []
@@ -108,6 +115,8 @@ def ingest_spans(job: Job, spans: list[SpanRecord]) -> tuple[list[Trace], Ingest
             summary.failed_calls += 1
         elif not has_content:
             summary.without_content += 1
+        elif not is_trained_step(job, span):
+            summary.other_steps += 1
         else:
             invoice_id = invoice_ids.get(span.context.trace_id, "")
             traces.append(span_to_trace(job, span, invoice_id))

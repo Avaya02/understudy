@@ -46,6 +46,8 @@ class PipelineSettings(BaseModel):
     workers: int = Field(default=1, ge=1)
     eval_count: int = Field(default=150, ge=1)
     validation_share: float = Field(default=0.1, ge=0, lt=1)
+    # An eval set that is the exam instead of the held-out layouts. For jobs with no generator.
+    exam_set: str = ""
 
 
 class TrainingSettings(BaseModel):
@@ -72,6 +74,8 @@ class GoLiveSettings(BaseModel):
 
     min_checker_pass_rate: float = Field(default=0.75, ge=0, le=1)
     min_checker_precision: float = Field(default=0.95, ge=0, le=1)
+    # A perfect score on a handful of examples proves nothing.
+    min_exam_size: int = Field(default=100, ge=1)
 
 
 class RouterSettings(BaseModel):
@@ -84,6 +88,8 @@ class RouterSettings(BaseModel):
     canary_share: float = Field(default=0.1, ge=0, le=1)
     # The safety switch looks at this many of the student's latest answers.
     safety_window: int = Field(default=20, ge=1)
+    # Keep the question and answer of every live call in data/calls.jsonl.
+    save_calls: bool = True
 
 
 class DemoSettings(BaseModel):
@@ -97,6 +103,8 @@ class DemoSettings(BaseModel):
     sample_count: int = Field(default=8, ge=1)
     # Models whose saved held-out answers are shown beside the student's live one.
     compare_models: list[str] = ["qwen-2b", "gemini"]
+    # Shown on the console when the safety switch has turned the student off.
+    alert_note: str = ""
 
 
 class AgentSettings(BaseModel):

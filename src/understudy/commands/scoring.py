@@ -51,11 +51,12 @@ def eval_command(
 ) -> None:
     """Score a model on the held-out exam, the agent's invoices, or the eval sets."""
     config = load_config()
+    eval_set = eval_set or (config.pipeline.exam_set if source == Source.PIPELINE else "")
     if model == "agent":
         score_served_answers(config)
     elif eval_set:
         score_eval_sets(config, model, eval_set, workers, yes)
-    elif source == Source.AGENT:
+    elif source != Source.PIPELINE:
         invoices = load_invoices(config, source)[: limit or None]
         traces = run_with_progress(config, model, invoices, workers, yes)
         save_score(config, agent_score_path(config, model), model, traces, invoices)
@@ -83,7 +84,7 @@ def score_eval_sets(config: Config, model: str, eval_set: str, workers: int, yes
     """Score a model on one eval set or on all of them, then show every score in one table."""
     names = eval_set_names(config) if eval_set == "all" else [eval_set]
     if not names:
-        stop("No eval sets yet.", "Run: understudy mine")
+        stop("No eval sets yet.", "Run: understudy mine, or understudy review")
     table = Table(title=f"{model} on the eval sets")
     for column in ["Eval set", "Invoices", "Field accuracy", "Fully right", "Checker pass"]:
         table.add_column(column, justify="left" if column == "Eval set" else "right")
@@ -127,8 +128,18 @@ def load_score(path: Path) -> ModelScore | None:
     return ModelScore.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def load_set_score(config: Config, set_name: str, model: str) -> ModelScore | None:
+    """One model's score on one eval set. It is out of date once the set has grown."""
+    score = load_score(eval_set_score_path(config, set_name, model))
+    if score and score.invoices_scored == len(load_eval_set(config, set_name)):
+        return score
+    return None
+
+
 def load_exam_score(config: Config, model: str) -> ModelScore | None:
     """One model's score on today's exam. A score from an older exam does not count."""
+    if config.pipeline.exam_set:
+        return load_set_score(config, config.pipeline.exam_set, model)
     score = load_score(exam_score_path(config, model))
     if score and set(score.layout_accuracy) == set(config.pipeline.heldout_layouts):
         return score
@@ -154,7 +165,7 @@ def student_verdict(config: Config, score: ModelScore) -> GoLiveVerdict:
     """The go-live verdict for one student, on today's exam and every frozen one."""
     frozen = {}
     for name in frozen_exam_names(config):
-        frozen[name] = load_score(eval_set_score_path(config, name, score.model))
+        frozen[name] = load_set_score(config, name, score.model)
     return go_live_verdict(score, config.go_live, frozen)
 
 
@@ -188,6 +199,8 @@ def decide(config: Config, candidate: str) -> GateVerdict:
     current = config.router.student
     pairs = [score_pair(config, EXAM_NAME, current, candidate)]
     for name in eval_set_names(config):
+        if name == config.pipeline.exam_set:
+            continue
         pairs.append(score_pair(config, name, current, candidate))
     verdict = gate_verdict(pairs, student_verdict(config, pairs[0].candidate))
     path = config.pipeline.runs_dir / "gates" / f"{candidate}.json"
@@ -211,7 +224,7 @@ def score_pair(config: Config, set_name: str, current: str, candidate: str) -> S
             score = load_exam_score(config, model)
             command = f"understudy eval --model {model}"
         else:
-            score = load_score(eval_set_score_path(config, set_name, model))
+            score = load_set_score(config, set_name, model)
             command = f"understudy eval --model {model} --set all"
         if score is None:
             stop(f"No score for {model} on {set_name}.", f"Run: {command}")

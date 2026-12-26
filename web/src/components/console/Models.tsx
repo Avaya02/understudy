@@ -1,5 +1,5 @@
 import { pct } from "@/lib/api";
-import { modelName, setName, shareRight, studentVersion, testColumns, type ConsoleData, type GateVerdict } from "@/lib/console";
+import { gateLines, modelName, shareRight, studentVersion, testColumns, type ConsoleData, type GateVerdict } from "@/lib/console";
 import { Command, Empty, Section, Status } from "./parts";
 
 export function Models({ data }: { data: ConsoleData }) {
@@ -68,7 +68,8 @@ export function Models({ data }: { data: ConsoleData }) {
 function Gate({ data, gate }: { data: ConsoleData; gate: GateVerdict }) {
   const run = data.improve_runs.find((item) => item.candidate === gate.candidate);
   const failed = gate.go_live.checks.filter((check) => !check.passed);
-  const worse = gate.lines.filter((line) => !line.passed);
+  const lines = gateLines(data, gate);
+  const worse = lines.filter((line) => !line.passed);
   return (
     <article>
       <h3 className="text-[17px] font-medium">
@@ -82,7 +83,7 @@ function Gate({ data, gate }: { data: ConsoleData; gate: GateVerdict }) {
         {gate.passed
           ? "Better on every test, and over the bar."
           : [
-              ...(worse.length > 0 ? [`Not better on ${worse.length} of ${gate.lines.length} tests.`] : []),
+              ...(worse.length > 0 ? [`Not better on ${worse.length} of ${lines.length} tests.`] : []),
               ...failed.map((check) => `${check.name}: ${pct(check.value, 2)}, and the minimum is ${pct(check.minimum, 0)}.`),
             ].join(" ")}
       </p>
@@ -98,9 +99,9 @@ function Gate({ data, gate }: { data: ConsoleData; gate: GateVerdict }) {
             </tr>
           </thead>
           <tbody>
-            {gate.lines.map((line) => (
+            {lines.map((line) => (
               <tr key={line.set_name} className="border-b border-white/10">
-                <td className="py-2.5 pr-4">{setName(data, line.set_name)}</td>
+                <td className="py-2.5 pr-4">{line.set_name}</td>
                 <td className="py-2.5 pl-4 text-right">{line.invoices}</td>
                 <td className="py-2.5 pl-4 text-right">{pct(line.current)}</td>
                 <td className="py-2.5 pl-4 text-right">{pct(line.candidate)}</td>
