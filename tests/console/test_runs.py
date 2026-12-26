@@ -36,6 +36,9 @@ def test_a_traced_run_can_be_rebuilt(tmp_path) -> None:
     ]
     assert "already paid" in runs[0].problems[0]
     names = [step.name for step in runs[1].steps]
-    assert names == ["extract", "chat understudy-student", "validate", "approve"]
+    chat = "chat understudy-student"
+    assert names == ["extract", chat, "validate", "categorize", chat, "approve"]
+    assert [step.is_model_call for step in runs[1].steps].count(True) == 2
+    assert (runs[1].input_tokens, runs[1].output_tokens) == (20, 40)
     assert runs[1].input_text == INVOICE.text
     assert len(latest_runs(JOB, read_jsonl(path, SpanRecord), limit=1)) == 1

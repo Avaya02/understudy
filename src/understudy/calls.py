@@ -7,9 +7,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from pydantic import ConfigDict, Field, ValidationError, field_validator
+from pydantic import ConfigDict, Field, JsonValue, ValidationError, field_validator
 
 from understudy.jobs.base import Job
+from understudy.messages import readable_messages, tool_names, trained_step
 from understudy.schemas import Example, Input, Trace
 
 # metadata["step"] of a saved call: the step the student was trained for, or any other one.
@@ -21,12 +22,17 @@ REAL_ID_PREFIX = "real-"
 
 
 class LogRow(Trace):
-    """One line of someone else's log: the Trace format, but only the input is required."""
+    """One line of someone else's log: the Trace format, but only the input is required.
+
+    A whole agent's log has messages instead, as sent to an OpenAI-style API.
+    """
 
     model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
 
     model: str = "unknown"
-    input: str = Field(min_length=1)
+    input: str = ""
+    messages: list[dict[str, JsonValue]] = Field(default_factory=list)
+    tools: list[dict[str, JsonValue]] = Field(default_factory=list)
     output: str = ""
     latency_ms: int = Field(default=0, ge=0)
     input_tokens: int = Field(default=0, ge=0)
@@ -37,11 +43,11 @@ class LogRow(Trace):
     @classmethod
     def output_as_text(cls, value: object) -> object:
         """Many logs keep the answer as JSON instead of as the text the model wrote."""
-        return json.dumps(value) if isinstance(value, dict) else value
+        return json.dumps(value) if isinstance(value, dict | list) else value
 
 
 def read_logs(path: Path, job: Job) -> tuple[list[Trace], list[str]]:
-    """Read a JSONL log as calls to the trained step, plus one message per unreadable line."""
+    """Read a JSONL log as traces, plus one message per unreadable line."""
     traces = []
     problems = []
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -55,11 +61,25 @@ def read_logs(path: Path, job: Job) -> tuple[list[Trace], list[str]]:
             where = ".".join(str(part) for part in first["loc"]) or "the line"
             problems.append(f"line {number}, {where}: {first['msg']}")
             continue
-        fields = row.model_dump()
-        fields["input"] = job.input_text(row.input)
-        fields["metadata"] = {**row.metadata, "step": TRAINED_STEP}
-        traces.append(Trace.model_validate(fields))
+        if not row.input and not row.messages:
+            problems.append(f"line {number}, input: missing, and there are no messages")
+            continue
+        traces.append(to_trace(job, row))
     return traces, problems
+
+
+def to_trace(job: Job, row: LogRow) -> Trace:
+    """Turn a log line into a trace. Without messages it is taken as a call to the trained step."""
+    prompts = trained_step(job, row.messages, row.tools)
+    fields = row.model_dump(exclude={"messages", "tools"})
+    if row.messages and prompts is None:
+        fields["input"] = readable_messages(row.messages)
+        labels = {"step": OTHER_STEP, "tools": tool_names(row.tools)}
+    else:
+        fields["input"] = job.input_text(prompts.user if prompts else row.input)
+        labels = {"step": TRAINED_STEP}
+    fields["metadata"] = {**row.metadata, **labels}
+    return Trace.model_validate(fields)
 
 
 def new_calls(existing: list[Trace], incoming: list[Trace]) -> list[Trace]:

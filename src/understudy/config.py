@@ -103,6 +103,8 @@ class DemoSettings(BaseModel):
     sample_count: int = Field(default=8, ge=1)
     # Models whose saved held-out answers are shown beside the student's live one.
     compare_models: list[str] = ["qwen-2b", "gemini"]
+    # Shown on the console when the safety switch has turned the student off.
+    alert_note: str = ""
 
 
 class AgentSettings(BaseModel):

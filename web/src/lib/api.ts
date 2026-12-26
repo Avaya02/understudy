@@ -44,7 +44,7 @@ export type ModelAnswer = {
   cached: boolean;
 };
 
-export type SampleSummary = { id: string; layout_id: string; text: string };
+export type SampleSummary = { id: string; layout_id: string; text: string; known_failure?: boolean };
 
 export type TryResult = {
   text: string;
@@ -94,6 +94,17 @@ export type RouterStats = {
   total_cost_usd: number;
 };
 
+export type ScanStep = {
+  name: string;
+  calls: number;
+  cost_usd: number;
+  cost_share: number;
+  fit: "good fit" | "maybe" | "too few calls" | "keep the big model" | "has a student";
+  reason: string;
+};
+
+export type ScanReport = { created_at: string; calls: number; cost_usd: number; steps: ScanStep[] };
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -113,7 +124,8 @@ export async function fetchJson<T>(path: string, body?: unknown): Promise<T | nu
   if (response.status === 404 && body === undefined) return null;
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
-    throw new ApiError(detail?.detail ?? `Request failed (${response.status})`, response.status);
+    const message = typeof detail?.detail === "string" ? detail.detail : `Request failed (${response.status})`;
+    throw new ApiError(message, response.status);
   }
   return (await response.json()) as T;
 }
@@ -134,23 +146,6 @@ export const FIELD_NAMES: Record<keyof Extraction, string> = {
 
 export const FIELDS = Object.keys(FIELD_NAMES) as (keyof Extraction)[];
 
-// Display names for the models the report card scores, in the order the page lists them.
-export const MODEL_ORDER = ["regex", "qwen-2b", "student", "qwen-9b", "gemini"];
-export const MODEL_NAMES: Record<string, string> = {
-  regex: "Regex",
-  "qwen-2b": "Base 2B",
-  student: "Student 2B",
-  "qwen-9b": "Teacher 9B",
-  gemini: "Gemini",
-};
-export const STUDENT = "student";
-export const BASE_MODEL = "qwen-2b";
-export const BIG_MODEL = "gemini";
-
-export function serial(invoiceId: string): string {
-  return `No. ${invoiceId.replace(/^inv-/, "")}`;
-}
-
 export function seconds(milliseconds: number): string {
   return `${(milliseconds / 1000).toFixed(1)} s`;
 }
@@ -166,12 +161,4 @@ export function pct(value: number | null | undefined, digits = 1): string {
 
 export function costPerThousand(score: ModelScore): number {
   return score.invoices_scored ? (score.cost_usd / score.invoices_scored) * 1000 : 0;
-}
-
-export function formatValue(extraction: Extraction | null, field: keyof Extraction): string {
-  if (!extraction) return "—";
-  const value = extraction[field];
-  if (value === null) return "none";
-  if (Array.isArray(value)) return `${value.length} item${value.length === 1 ? "" : "s"}`;
-  return String(value);
 }

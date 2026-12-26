@@ -190,3 +190,28 @@ def test_real_calls_cannot_be_scored_without_a_review(project: Path) -> None:
     run("import", "log.jsonl")
     output = run("eval", "--model", "gemini", "--source", "calls", exit_code=1)
     assert "no answer keys" in output
+
+
+def test_scan_finds_the_step_worth_replacing_in_a_whole_agents_log(project: Path) -> None:
+    rows = []
+    for number in range(12):
+        sort = {"role": "system", "content": "Sort the ticket."}
+        write = {"role": "system", "content": "Write a [kind] reply."}
+        ticket = {"role": "user", "content": f"Ticket {number}"}
+        rows.append({"messages": [sort, ticket], "output": "billing"})
+        rows.append(
+            {"messages": [write, ticket], "output": f"Dear customer, we are sorry {number}"}
+        )
+    lines = [json.dumps(row) for row in rows]
+    (project / "agent.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    assert "Next: understudy scan" in run("import", "agent.jsonl")
+    output = run("scan")
+    assert 'Start with "Sort the ticket."' in output
+    assert "24 calls had no cost" in output
+    # Rich must not read [kind] as styling.
+    assert "[kind]" in output
+    assert (project / "runs" / "scan.json").exists()
+
+
+def test_scan_without_calls_says_what_to_run(project: Path) -> None:
+    assert "No answered calls yet" in run("scan", exit_code=1)

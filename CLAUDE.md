@@ -17,7 +17,7 @@ v1 does one job: turn the text of an Indian GST invoice into JSON.
 7. **Serve:** an OpenAI-compatible router with four modes: off, shadow, canary, full. A student answer that fails the checker falls back to Gemini.
 8. **Demo:** a landing page with a live try-it, and a read-only console.
 
-**v2** builds the loop around a real agent, the way a team would use the kit. An example accounts-payable agent, written with LangGraph, calls the router for its extraction step. Every agent step is traced with OpenTelemetry. Understudy reads those traces, finds where answers fail, turns each failure pattern into an eval set, trains a better student on fresh teacher answers, and moves traffic only when the evals prove it is safe.
+**v2** builds the loop around a real agent, the way a team would use the kit. An example accounts-payable agent, written with LangGraph, sends its model calls through the router. Every agent step is traced with OpenTelemetry. Understudy reads those traces, finds where answers fail, turns each failure pattern into an eval set, trains a better student on fresh teacher answers, and moves traffic only when the evals prove it is safe.
 
 Not in scope: PDFs or images, logins or accounts, billing, more UI than the landing page and the console, a second distilled job, Kubernetes or microservices. The agent is an example client of the kit, not a product. The kit itself works for any job with a structured answer: everything about GST invoices lives in `jobs/gst_invoice/`, and a second job is another folder like it.
 
@@ -76,9 +76,11 @@ understudy/
 │   │   ├── shared.py         # console, clean stops, cost estimates, running a model
 │   │   ├── data.py           # generate, teach, check, curate, train
 │   │   ├── scoring.py        # eval, report, gate, freeze-exam
-│   │   ├── router.py         # serve, replay, demo-export
+│   │   ├── router.py         # serve, replay
+│   │   ├── demo.py           # demo-export: what the public site serves
 │   │   ├── agent.py          # agent, ingest
 │   │   ├── calls.py          # import, review
+│   │   ├── scan.py           # scan
 │   │   ├── mining.py         # mine
 │   │   └── improve.py        # improve: the whole loop in one command
 │   ├── jobs/                 # everything that differs from company to company
@@ -111,10 +113,14 @@ understudy/
 │   ├── evaluate.py           # score a model's answers against the answer keys
 │   ├── eval_sets.py          # the exam, mined, frozen and reviewed sets; keeps them out of training
 │   ├── calls.py              # real calls: read logs, choose which ones a person confirms
+│   ├── messages.py           # chat messages, and which calls are the trained step
+│   ├── scan.py               # which of an agent's steps could a small model take over?
+│   ├── answer_shape.py       # can a rule check a step's answers, or are they free text?
 │   ├── gate.py               # may a new student replace the current one?
 │   ├── report.py             # report card JSON and Rich tables
 │   ├── router/
-│   │   ├── app.py            # FastAPI: builds the server, and the demo API
+│   │   ├── app.py            # FastAPI: builds the server, and what the pages read
+│   │   ├── try_it.py         # the try-it box: samples, saved answers and live runs
 │   │   ├── chat.py           # /v1/chat/completions: the trained step or any other step
 │   │   ├── passthrough.py    # other steps go to the big model unchanged, tools and streams too
 │   │   ├── state.py          # what every request handler needs
@@ -129,6 +135,7 @@ understudy/
 │   │   └── build.py          # collects everything into one snapshot
 │   ├── agent/
 │   │   ├── graph.py          # the LangGraph accounts-payable agent
+│   │   ├── steps.py          # its two smaller model steps: file an invoice, write a note
 │   │   └── tracing.py        # OpenTelemetry setup and span export
 │   ├── ingest.py             # OpenTelemetry spans to Trace rows
 │   ├── mining.py             # failure clusters to eval sets
@@ -170,6 +177,7 @@ The trace format is the kit's public input: people bring their own logs in it. K
 | `understudy ingest` | v2 step 2: turns the agent's OpenTelemetry spans into traces |
 | `understudy eval --model agent` | Scores the answers the agent was served; `--source agent` scores any model on the agent's invoices |
 | `understudy import <file>` | v3 step 1: adds calls from someone's own logs to `data/calls.jsonl` |
+| `understudy scan` | v3 step 2: ranks the agent's steps by cost and by how easily a small model could take them |
 | `understudy review --count 20` | v3 step 1: a person confirms real answers, which become the exam; `--failed` makes tests from the student's failures |
 | `understudy teach --source calls` | The teacher answers the real calls nobody reviewed |
 | `understudy mine` | v2 step 3: finds and names failure clusters, writes eval sets |
@@ -260,17 +268,18 @@ Agreed on 2026-12-25. After step 3 the project gets no more features, and Avaya 
 | 2. Scan | `understudy scan` ranks an agent's steps by cost and by how easily a small model could take them; the example agent gets more model steps | `scan` names the step worth replacing, with its cost |
 | 3. UI, UX and speed | Results on the home page, fields shown as they are written, a paste box, a console that explains itself | Avaya is happy to show it |
 
-v3 status (2026-12-25): step 1 is built. The path from a log to a scored student has run on synthetic invoices standing in for a company's log. No student has been trained on real calls yet: that needs a GPU run, about $1.
+v3 status (2026-12-25): step 1 is built. The path from a log to a scored student has run on synthetic invoices standing in for a company's log. No student has been trained on real calls yet: that needs a GPU run, about $1. Step 2 is built (2026-12-26): the agent now also files approved invoices under a category and writes the reviewer a note, and `scan` picks invoice reading as the step to replace. Step 3 is built (2026-12-26): the home page shows the results and the scan, a live run fills in field by field, visitors can paste an invoice, and the console explains the safety switch and merges failure groups that are one problem. It goes live once merged to `main` and redeployed in Coolify. The project is then frozen.
 
 ## Demo page
 
 Two pages in `web/`, with no logins. The console (`/console`) is read-only and shows the overview, agent traces, failure groups and models from one snapshot, `demo-data/demo/console.json`. The landing page:
 
-- **Try it:** pick a sample invoice or paste one. Samples show the student's saved answer at once, and can be run live.
+- **Try it:** pick a sample invoice or paste one. Samples show the student's saved answer at once, and can be run live, field by field. The last sample is one the student gets wrong.
+- **Scan:** what `understudy scan` found in the example agent's calls.
 - **Report card:** headline numbers and per-field accuracy from the latest run, as charts.
 - **Router:** shadow agreement and fallback rate from the last replay.
 
-API: `GET /api/report/latest`, `POST /api/try`, `GET /api/router/stats`, `GET /api/console`. Pasted text runs only the student and the checker, never Gemini, so the public page can't spend credits. Rate-limit `/api/try` per IP.
+API: `GET /api/report/latest`, `POST /api/try`, `POST /api/try/stream`, `GET /api/router/stats`, `GET /api/scan`, `GET /api/console`. Pasted text runs only the student and the checker, never Gemini, so the public page can't spend credits. Rate-limit `/api/try` per IP.
 
 The look matches a funded developer-tool startup: a clean layout, one accent colour, light and dark mode, real numbers only, loading and empty states, and it works on mobile.
 

@@ -1,12 +1,15 @@
 """Client for servers that speak the OpenAI chat API: Ollama, vLLM, the student and the router."""
 
 import time
+from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
 from understudy.config import ModelSettings
-from understudy.models.base import ModelError, ModelResponse, estimate_cost
+from understudy.messages import read_chunk
+from understudy.models.base import COST_HEADER, ModelError, ModelResponse, estimate_cost
 
 
 class OpenAICompatClient:
@@ -26,7 +29,6 @@ class OpenAICompatClient:
         self.url = f"{settings.base_url}/chat/completions"
         # Tests pass in clients with a fake transport, so no real server is needed.
         self.http_client = http_client or httpx.Client(timeout=settings.timeout_seconds)
-        # Made on first use, inside the router's event loop.
         self.async_http_client = async_http_client
 
     def build_payload(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
@@ -58,17 +60,36 @@ class OpenAICompatClient:
 
     async def acomplete(self, system_prompt: str, user_prompt: str) -> ModelResponse:
         """The same call as complete(), without blocking other requests. Used by the router."""
-        if self.async_http_client is None:
-            self.async_http_client = httpx.AsyncClient(timeout=self.settings.timeout_seconds)
         started = time.perf_counter()
         try:
-            response = await self.async_http_client.post(
+            response = await self.get_async_client().post(
                 self.url, json=self.build_payload(system_prompt, user_prompt)
             )
             response.raise_for_status()
         except httpx.HTTPError as error:
             raise self.call_failed(error) from error
         return self.to_response(response, started)
+
+    async def astream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+        """Yield the reply piece by piece. Leaving early closes the call, so the model stops."""
+        payload = {**self.build_payload(system_prompt, user_prompt), "stream": True}
+        try:
+            async with self.get_async_client().stream("POST", self.url, json=payload) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    chunk = read_chunk(line) or {}
+                    for choice in chunk.get("choices") or []:
+                        piece = (choice.get("delta") or {}).get("content")
+                        if piece:
+                            yield piece
+        except httpx.HTTPError as error:
+            raise self.call_failed(error) from error
+
+    def get_async_client(self) -> httpx.AsyncClient:
+        """The async HTTP client, made on first use, inside the server's event loop."""
+        if self.async_http_client is None:
+            self.async_http_client = httpx.AsyncClient(timeout=self.settings.timeout_seconds)
+        return self.async_http_client
 
     def call_failed(self, error: httpx.HTTPError) -> ModelError:
         """The error to raise when the server cannot be reached or says no."""
@@ -83,7 +104,10 @@ class OpenAICompatClient:
             body = response.json()
         except ValueError as error:
             raise ModelError(f"{self.name} returned a reply that is not JSON.") from error
-        return parse_chat_response(body, latency_ms, self.settings)
+        parsed = parse_chat_response(body, latency_ms, self.settings)
+        if COST_HEADER in response.headers:
+            return replace(parsed, cost_usd=float(response.headers[COST_HEADER]))
+        return parsed
 
 
 def parse_chat_response(

@@ -11,11 +11,10 @@ from understudy.jobs.gst_invoice.job import JOB
 from understudy.models.base import ModelResponse
 from understudy.paths import calls_path
 from understudy.router.app import create_app
-from understudy.router.chat import trained_step
 from understudy.router.modes import Router
 from understudy.router.passthrough import Passthrough
 from understudy.router.safety import SafetySwitch
-from understudy.router.schemas import ChatRequest, Mode, RoutingInfo
+from understudy.router.schemas import Mode, RoutingInfo
 from understudy.schemas import Trace
 from understudy.traces import read_jsonl
 
@@ -113,39 +112,6 @@ def test_saving_calls_can_be_turned_off(tmp_path: Path) -> None:
     assert setup.saved() == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"messages": [USER]},
-        {"messages": [SYSTEM, USER]},
-        {"messages": [SYSTEM, {"role": "user", "content": [{"type": "text", **{"text": "X"}}]}]},
-    ],
-)
-def test_calls_with_the_trained_prompt_are_the_trained_step(body: dict) -> None:
-    content = body["messages"][-1]["content"]
-    if isinstance(content, list):
-        content[0]["text"] = USER["content"]
-    prompts = trained_step(JOB, ChatRequest.model_validate(body))
-    assert prompts is not None
-    assert prompts.user == USER["content"]
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        OTHER,
-        {"messages": [{"role": "system", "content": "Write emails."}, USER]},
-        {"messages": [SYSTEM, {"role": "user", "content": "And the total?"}]},
-        {"messages": [SYSTEM, USER, {"role": "assistant", "content": "{}"}, USER]},
-        {"messages": [SYSTEM, USER], "tools": [TOOL]},
-        {"messages": [SYSTEM]},
-        {"messages": [SYSTEM, {"role": "user", "content": [{"type": "image_url"}]}]},
-    ],
-)
-def test_every_other_call_is_another_step(body: dict) -> None:
-    assert trained_step(JOB, ChatRequest.model_validate(body)) is None
-
-
 def test_other_steps_reach_the_big_model_unchanged(tmp_path: Path) -> None:
     reply = {"role": "assistant", "tool_calls": [{"function": {"name": "pay", "arguments": "{}"}}]}
     setup = Setup(tmp_path, completion(reply))
@@ -159,7 +125,9 @@ def test_other_steps_reach_the_big_model_unchanged(tmp_path: Path) -> None:
     [trace] = setup.saved()
     assert json.loads(trace.output) == [{"name": "pay", "arguments": "{}"}]
     assert (trace.input_tokens, trace.output_tokens) == (10, 10)
+    assert trace.metadata["tools"] == "pay"
     assert trace.cost_usd == pytest.approx(30 / 1_000_000)
+    assert float(response.headers["x-understudy-cost-usd"]) == trace.cost_usd
 
 
 def test_other_steps_never_trip_the_safety_switch(tmp_path: Path) -> None:

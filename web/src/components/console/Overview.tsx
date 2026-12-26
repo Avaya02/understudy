@@ -8,20 +8,7 @@ export function Overview({ data }: { data: ConsoleData }) {
   const isOff = data.alerts.filter((alert) => alert.student === data.student).at(-1)?.kind === "tripped";
   return (
     <>
-      <Section title="Who answers">
-        <Facts
-          rows={[
-            ["Answers first", <strong key="s" className="font-medium">{modelName(isOff ? data.big_model : data.student)}</strong>],
-            [
-              isOff ? "On hold" : "Backup",
-              isOff
-                ? `${modelName(data.student)} waits until a person turns it back on`
-                : `${modelName(data.big_model)}, whenever the checker rejects an answer`,
-            ],
-            ["Safety switch", <SafetySwitch key="w" data={data} isOff={isOff} />],
-          ]}
-        />
-      </Section>
+      {isOff ? <OnHold data={data} /> : <Answering data={data} />}
 
       <Section
         title="Every retrain, on the same two exams"
@@ -55,18 +42,55 @@ export function Overview({ data }: { data: ConsoleData }) {
   );
 }
 
-function SafetySwitch({ data, isOff }: { data: ConsoleData; isOff: boolean }) {
-  const trips = data.alerts.filter((alert) => alert.kind === "tripped");
-  const lastTrip = trips.at(-1);
+function lastTrip(data: ConsoleData) {
+  return data.alerts.filter((alert) => alert.kind === "tripped").at(-1);
+}
+
+function OnHold({ data }: { data: ConsoleData }) {
+  const trip = lastTrip(data);
+  const student = modelName(data.student);
   return (
-    <>
-      <Status tone={isOff ? "bad" : "good"}>{isOff ? "Student turned off" : "Watching"}</Status>
-      <p className="mt-1 text-text/60">
-        {lastTrip
-          ? `Last tripped ${shortDate(lastTrip.created_at)}: ${modelName(lastTrip.student)} passed only ${pct(lastTrip.pass_rate, 0)} of its last ${lastTrip.answers} checks, and ${pct(lastTrip.minimum, 0)} is the least allowed.`
-          : "It has never tripped. If too few recent answers pass the checker, the big model takes over by itself."}
-      </p>
-    </>
+    <Section title={`${student} is on hold, and ${modelName(data.big_model)} answers for now`} note={data.alert_note}>
+      <Facts
+        rows={[
+          [
+            "What happened",
+            trip &&
+              `On ${shortDate(trip.created_at)}, only ${pct(trip.pass_rate, 0)} of its last ${trip.answers} answers passed the checker. The least allowed is ${pct(trip.minimum, 0)}, so the safety switch turned it off.`,
+          ],
+          [
+            "What happens next",
+            <>
+              Only a person can turn it back on, with <Command>understudy serve --clear-alert</Command>.
+            </>,
+          ],
+        ]}
+      />
+    </Section>
+  );
+}
+
+function Answering({ data }: { data: ConsoleData }) {
+  const trip = lastTrip(data);
+  return (
+    <Section title={`${modelName(data.student)} answers first`}>
+      <Facts
+        rows={[
+          ["Backup", `${modelName(data.big_model)}, whenever the checker rejects an answer`],
+          [
+            "Safety switch",
+            <>
+              <Status tone="good">Watching</Status>
+              <p className="mt-1 text-text/60">
+                {trip
+                  ? `It last tripped on ${shortDate(trip.created_at)}, when ${modelName(trip.student)} passed only ${pct(trip.pass_rate, 0)} of ${trip.answers} checks. A person has turned the student back on since.`
+                  : "It has never tripped. If too few recent answers pass the checker, the big model takes over by itself."}
+              </p>
+            </>,
+          ],
+        ]}
+      />
+    </Section>
   );
 }
 

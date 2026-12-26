@@ -62,6 +62,25 @@ def test_unreadable_lines_are_named_and_skipped(tmp_path: Path) -> None:
     assert problems[1].startswith("line 2, input")
 
 
+def test_a_whole_agents_log_is_sorted_into_steps(tmp_path: Path) -> None:
+    system = {"role": "system", "content": JOB.system_prompt()}
+    invoice = {"role": "user", "content": JOB.user_prompt("INVOICE 1")}
+    greeting = {"role": "user", "content": "Say hello"}
+    tool = {"type": "function", "function": {"name": "pay"}}
+    rows = [
+        {"messages": [system, invoice], "output": {"cgst": "1"}},
+        {"messages": [greeting], "output": "Hello"},
+        {"messages": [greeting], "tools": [tool], "output": [{"name": "pay"}]},
+    ]
+    path = write_lines(tmp_path / "log.jsonl", *[json.dumps(row) for row in rows])
+    [trained, plain, tooled], problems = read_logs(path, JOB)
+    assert problems == []
+    assert (trained.input, trained.metadata["step"]) == ("INVOICE 1", "trained")
+    assert json.loads(plain.input) == [greeting]
+    assert plain.metadata == {"step": "other", "tools": ""}
+    assert (tooled.metadata["tools"], tooled.output) == ("pay", '[{"name": "pay"}]')
+
+
 def test_the_same_call_is_only_new_once() -> None:
     first, second = make_call("a"), make_call("b")
     assert new_calls([first], [make_call("a"), second, make_call("b")]) == [second]

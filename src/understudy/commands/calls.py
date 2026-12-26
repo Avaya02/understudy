@@ -11,7 +11,14 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from understudy.calls import input_id, latest_answers, new_calls, pick_for_review, read_logs
+from understudy.calls import (
+    OTHER_STEP,
+    input_id,
+    latest_answers,
+    new_calls,
+    pick_for_review,
+    read_logs,
+)
 from understudy.commands.shared import console, load_inputs, stop
 from understudy.config import Config, load_config
 from understudy.eval_sets import (
@@ -47,20 +54,22 @@ def import_command(
     for problem in problems[:PROBLEMS_SHOWN]:
         console.print(f"[yellow]Skipped {escape(problem)}[/yellow]")
     if not traces:
-        stop("No readable calls in that file.", 'Each line needs at least {"input": "..."}.')
+        stop("No readable calls in that file.", 'Each line needs an "input" or "messages".')
     fresh = new_calls(read_jsonl(calls_path(config), Trace), traces)
     for trace in fresh:
         append_jsonl(calls_path(config), trace)
-    answered = [trace for trace in traces if trace.output]
+    others = sum(1 for trace in traces if trace.metadata["step"] == OTHER_STEP)
+    answered = [t for t in traces if t.output and t.metadata["step"] != OTHER_STEP]
     checked, _ = check_traces(job, answered, {})
     accepted = sum(1 for row in checked if row.passed)
     console.print(
         f"Read {len(traces) + len(problems)} lines: {len(fresh)} new calls, "
         f"{len(traces) - len(fresh)} already saved, {len(problems)} unreadable. "
         f"Wrote {calls_path(config)}, cost $0. "
-        f"The checker accepts {accepted} of the {len(answered)} answers in this log. "
-        "Next: understudy review"
+        f"{others} calls are from other steps. "
+        f"The checker accepts {accepted} of the {len(answered)} answers to the trained step."
     )
+    console.print(f"Next: understudy {'scan' if others else 'review'}")
 
 
 def review_command(count: int = 20, failed: bool = False) -> None:

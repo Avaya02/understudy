@@ -151,6 +151,7 @@ def build_console(config: Config) -> ConsoleData:
         gates=read_all(oldest_first(runs_dir / "gates", "*.json"), GateVerdict),
         improve_runs=[run for run in improve_runs if run.source != Source.CALLS],
         alerts=read_jsonl(alerts_path(runs_dir), Alert),
+        alert_note=config.demo.alert_note,
     )
 
 

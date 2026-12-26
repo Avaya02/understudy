@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { HeroBackdrop } from "@/components/HeroBackdrop";
 import { CheckIcon, FallbackIcon, StudentIcon } from "@/components/Icons";
+import { Results } from "@/components/Results";
+import { ScanResult } from "@/components/ScanResult";
 import { REPO_URL, SiteHeader } from "@/components/SiteHeader";
 import { TryIt } from "@/components/TryIt";
 
@@ -76,6 +78,28 @@ export default function Home() {
           </p>
           <div className="mt-10">
             <TryIt />
+          </div>
+        </section>
+
+        <section id="results" className="mx-auto max-w-6xl scroll-mt-6 px-5 pt-32 sm:px-8">
+          <h2 className="text-[34px] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[44px]">
+            How it scores against the big model
+          </h2>
+          <Results />
+        </section>
+
+        <section className="mx-auto max-w-6xl px-5 pt-32 sm:px-8">
+          <div className="grid gap-12 md:grid-cols-2 md:gap-16">
+            <div>
+              <h2 className="text-[34px] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[44px]">
+                Find the step worth replacing
+              </h2>
+              <p className="mt-4 max-w-md text-[17px] leading-7 text-pretty text-text/60">
+                An agent calls the big model for many small jobs. A scan of its calls shows what each one costs, and
+                whether rules could catch a small model&apos;s mistakes there.
+              </p>
+            </div>
+            <ScanResult />
           </div>
         </section>
 

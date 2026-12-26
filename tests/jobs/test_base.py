@@ -101,7 +101,7 @@ def test_unknown_job_says_so() -> None:
 
 def test_the_engine_never_imports_the_gst_job() -> None:
     # The example agent is a client of this one job, so it may.
-    allowed = {"agent/graph.py", "commands/agent.py"}
+    allowed = {"agent/graph.py", "agent/steps.py", "commands/agent.py"}
     importing = set()
     for path in SOURCE.rglob("*.py"):
         name = path.relative_to(SOURCE).as_posix()

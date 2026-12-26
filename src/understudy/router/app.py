@@ -1,6 +1,4 @@
-"""The HTTP server: the router's chat endpoint from chat.py, plus the demo page's API."""
-
-import logging
+"""The HTTP server: the router's endpoint, the demo's try-it, and what the pages read."""
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,11 +7,11 @@ from understudy.config import Config
 from understudy.console.build import load_console
 from understudy.console.schemas import ConsoleData
 from understudy.jobs.base import load_job
-from understudy.models.base import AsyncModelClient
+from understudy.models.base import StreamingModelClient
 from understudy.report import load_latest_report
-from understudy.router import chat
-from understudy.router.demo import RateLimiter, load_samples, make_answer
-from understudy.router.modes import Router, try_call
+from understudy.router import chat, try_it
+from understudy.router.demo import RateLimiter, load_samples
+from understudy.router.modes import Router
 from understudy.router.passthrough import Passthrough
 from understudy.router.replay import load_latest_stats
 from understudy.router.schemas import (
@@ -21,14 +19,11 @@ from understudy.router.schemas import (
     ModelAnswer,
     RouterStats,
     Sample,
-    SampleSummary,
-    TryRequest,
-    TryResult,
 )
 from understudy.router.state import AppState, get_state
+from understudy.scan import ScanReport, load_scan
 
 routes = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @routes.get("/health")
@@ -61,6 +56,15 @@ async def router_stats(request: Request) -> RouterStats:
     return stats
 
 
+@routes.get("/api/scan")
+async def latest_scan(request: Request) -> ScanReport:
+    """Which steps of the example agent a small model could take over."""
+    report = load_scan(get_state(request).config.pipeline.runs_dir)
+    if report is None:
+        raise HTTPException(404, "No scan yet. Run: understudy scan")
+    return report
+
+
 @routes.get("/api/console")
 async def console(request: Request) -> ConsoleData:
     """What the loop has done so far: models, agent runs, failures, gates and alerts."""
@@ -68,42 +72,6 @@ async def console(request: Request) -> ConsoleData:
     if data is None:
         raise HTTPException(404, "No console snapshot yet. Run: understudy demo-export")
     return data
-
-
-@routes.get("/api/samples")
-async def samples(request: Request) -> list[SampleSummary]:
-    """The held-out invoices a visitor can pick from."""
-    return [
-        SampleSummary(id=sample.id, layout_id=sample.layout_id, text=sample.text)
-        for sample in get_state(request).samples.values()
-    ]
-
-
-@routes.post("/api/try")
-async def try_student(body: TryRequest, request: Request) -> TryResult:
-    """Run only the student and the checker on a sample or pasted text. Never the big model."""
-    state = get_state(request)
-    caller = request.client.host if request.client else "unknown"
-    if not state.limiter.allow(caller):
-        raise HTTPException(429, "Too many tries. Wait a minute and try again.")
-    sample = state.samples.get(body.sample_id) if body.sample_id else None
-    if body.sample_id and sample is None:
-        raise HTTPException(404, f"No sample with id {body.sample_id}.")
-    text = sample.text if sample else (body.text or "").strip()
-    if not text:
-        raise HTTPException(422, "Pick a sample or paste some invoice text.")
-    student_answer = await student_answer_for(state, text, sample, body.live)
-    return TryResult(
-        text=text,
-        student=student_answer,
-        comparisons=other_answers(sample, state.student.name) if sample else [],
-        answer=sample.answer if sample else None,
-    )
-
-
-def other_answers(sample: Sample, student: str) -> list[ModelAnswer]:
-    """The saved answers of every model except the student."""
-    return [answer for answer in sample.saved_answers if answer.model != student]
 
 
 def saved_student_answers(samples: dict[str, Sample], student: str) -> dict[str, ModelAnswer]:
@@ -116,32 +84,9 @@ def saved_student_answers(samples: dict[str, Sample], student: str) -> dict[str,
     return answers
 
 
-async def student_answer_for(
-    state: AppState, text: str, sample: Sample | None, live: bool
-) -> ModelAnswer:
-    """The student's checked answer. Samples use a saved answer unless a live run is asked for."""
-    if sample and not live and sample.id in state.sample_answers:
-        return state.sample_answers[sample.id].model_copy(update={"cached": True})
-    response, error = await try_call(
-        state.student, state.job.system_prompt(), state.job.user_prompt(text)
-    )
-    if response is None:
-        # The reason names internal hosts, so it goes to the server log, not to the visitor.
-        logger.warning("Student call failed: %s", error)
-        raise HTTPException(503, "The student model is not answering right now. Try again soon.")
-    label = state.config.get_model(state.student.name).label
-    expected = state.job.answer_model.model_validate(sample.answer) if sample else None
-    answer = make_answer(
-        state.job, label, state.student.name, response, text, expected, cached=False
-    )
-    if sample:
-        state.sample_answers[sample.id] = answer
-    return answer
-
-
 def create_app(
     config: Config,
-    student: AsyncModelClient,
+    student: StreamingModelClient,
     router: Router | None,
     passthrough: Passthrough | None = None,
 ) -> FastAPI:
@@ -166,4 +111,5 @@ def create_app(
     )
     app.include_router(routes)
     app.include_router(chat.routes)
+    app.include_router(try_it.routes)
     return app

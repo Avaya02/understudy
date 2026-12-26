@@ -154,6 +154,8 @@ class Sample(StrictModel):
     text: str
     answer: dict[str, JsonValue]
     saved_answers: list[ModelAnswer]
+    # Picked because the checker rejects the student's answer to it, to show what happens then.
+    known_failure: bool = False
 
 
 class SampleSummary(StrictModel):
@@ -162,13 +164,16 @@ class SampleSummary(StrictModel):
     id: str
     layout_id: str
     text: str
+    known_failure: bool = False
 
 
 class TryRequest(StrictModel):
     """Either a sample's id or pasted invoice text."""
 
     sample_id: str | None = None
-    text: str | None = Field(default=None, max_length=10_000)
+    text: str | None = Field(
+        default=None, max_length=4_000
+    )  # more would not fit the small model's memory
     # True runs the student now, even when a saved answer to this sample exists.
     live: bool = False
 

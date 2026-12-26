@@ -76,6 +76,14 @@ def test_uses_the_cost_the_router_reports() -> None:
     assert response.answered_by == "gemini"
 
 
+def test_reads_the_cost_of_a_call_the_router_passed_on() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=GOOD_BODY, headers={"x-understudy-cost-usd": "0.002"})
+
+    response = make_client(httpx.MockTransport(handler)).complete("system", "user")
+    assert response.cost_usd == 0.002
+
+
 def test_server_error_raises_model_error() -> None:
     client = make_client(reply_with(500, {"error": "boom"}))
 
@@ -144,3 +152,29 @@ def test_async_server_error_raises_model_error() -> None:
 
     with pytest.raises(ModelError, match="Is the server running"):
         asyncio.run(client.acomplete("system", "user"))
+
+
+async def collect(client: OpenAICompatClient) -> list[str]:
+    return [piece async for piece in client.astream("s", "u")]
+
+
+def stream_of(status_code: int, text: str) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda request: httpx.Response(status_code, text=text))
+
+
+def test_streaming_yields_only_the_written_pieces() -> None:
+    lines = [
+        'data: {"choices": [{"delta": {"role": "assistant"}}]}',
+        'data: {"choices": [{"delta": {"content": "{\\"a\\""}}]}',
+        'data: {"choices": [{"delta": {"content": ": 1}"}}]}',
+        'data: {"choices": [], "usage": {"prompt_tokens": 1}}',
+        "data: [DONE]",
+    ]
+    client = make_async_client(stream_of(200, "\n\n".join(lines)))
+    assert asyncio.run(collect(client)) == ['{"a"', ": 1}"]
+
+
+def test_a_refused_stream_raises_a_model_error() -> None:
+    client = make_async_client(stream_of(500, "broken"))
+    with pytest.raises(ModelError):
+        asyncio.run(collect(client))

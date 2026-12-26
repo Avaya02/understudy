@@ -8,10 +8,9 @@ from typing import Any
 import httpx
 
 from understudy.config import ConfigError, ModelSettings
+from understudy.messages import add_tool_calls, read_chunk
 from understudy.models.base import estimate_cost
 from understudy.router.schemas import ChatRequest
-
-STREAM_PREFIX = "data:"
 
 
 @dataclass(frozen=True)
@@ -81,32 +80,10 @@ class Passthrough:
         )
 
 
-def add_tool_calls(calls: list[dict[str, str]], pieces: list[dict[str, Any]]) -> None:
-    """Add tool calls to the list. A stream may send one call's arguments in several pieces."""
-    for piece in pieces:
-        function = piece.get("function") or {}
-        arguments = function.get("arguments") or ""
-        if function.get("name") or not calls:
-            calls.append({"name": function.get("name") or "", "arguments": arguments})
-        else:
-            calls[-1]["arguments"] += arguments
-
-
-def read_chunk(line: str) -> dict[str, Any] | None:
-    """The JSON in one line of a stream, or None for blank lines and the closing [DONE]."""
-    if not line.startswith(STREAM_PREFIX):
-        return None
-    try:
-        chunk = json.loads(line.removeprefix(STREAM_PREFIX))
-    except ValueError:
-        return None
-    return chunk if isinstance(chunk, dict) else None
-
-
 async def relay(
     upstream: httpx.Response,
     client_wants_usage: bool,
-    on_finished: Callable[[list[dict[str, Any]]], None],
+    on_finished: Callable[[list[dict[str, Any]]], PassedReply],
 ) -> AsyncIterator[str]:
     """Hand on each line of a stream as it arrives, then report all of its chunks.
 
@@ -125,38 +102,3 @@ async def relay(
         on_finished(chunks)
     finally:
         await upstream.aclose()
-
-
-def plain_text(content: object) -> str | None:
-    """A message's text, whether sent as a string or as text parts. None if it holds more."""
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return None
-    texts = []
-    for part in content:
-        if not isinstance(part, dict) or part.get("type") != "text":
-            return None
-        texts.append(str(part.get("text", "")))
-    return "".join(texts)
-
-
-def readable_messages(messages: list[dict[str, Any]]) -> str:
-    """The conversation as JSON for the log, with images and files named but not copied."""
-    rows = []
-    for message in messages:
-        row = {"role": message.get("role")}
-        content = message.get("content")
-        if isinstance(content, list):
-            parts = []
-            for part in content:
-                parts.append(plain_text([part]) or f"[{part.get('type', 'unknown')}]")
-            row["content"] = "\n".join(parts)
-        elif content:
-            row["content"] = content
-        if message.get("tool_calls"):
-            calls: list[dict[str, str]] = []
-            add_tool_calls(calls, message["tool_calls"])
-            row["tool_calls"] = calls
-        rows.append(row)
-    return json.dumps(rows, ensure_ascii=False)

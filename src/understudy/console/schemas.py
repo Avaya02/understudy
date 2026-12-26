@@ -46,6 +46,8 @@ class AgentRun(StrictModel):
     duration_ms: int = Field(ge=0)
     decision: str
     problems: list[str]
+    category: str = ""
+    review_note: str = ""
     answered_by: str
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
@@ -97,3 +99,5 @@ class ConsoleData(StrictModel):
     gates: list[GateVerdict]
     improve_runs: list[ImproveRun]
     alerts: list[Alert]
+    # Written by a person: why the safety switch last tripped, for readers who were not there.
+    alert_note: str = ""

@@ -1,7 +1,6 @@
 """The router's endpoint: the trained step goes through the student, the rest passes on."""
 
 import time
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -9,11 +8,11 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from understudy.calls import OTHER_STEP, TRAINED_STEP
-from understudy.jobs.base import Job
-from understudy.models.base import ModelError
+from understudy.messages import readable_messages, tool_names, trained_step
+from understudy.models.base import COST_HEADER, ModelError
 from understudy.paths import calls_path
 from understudy.router.modes import Routed, Router
-from understudy.router.passthrough import Passthrough, plain_text, readable_messages, relay
+from understudy.router.passthrough import PassedReply, Passthrough, relay
 from understudy.router.schemas import (
     ChatChoice,
     ChatChunk,
@@ -34,37 +33,6 @@ LIVE_RUN = "live"
 OPENAI_PATH = "/v1/chat/completions"
 
 
-@dataclass(frozen=True)
-class Prompts:
-    """The two messages of a call to the trained step."""
-
-    system: str
-    user: str
-
-
-def trained_step(job: Job, body: ChatRequest) -> Prompts | None:
-    """The prompts if this call is the step the student learned, or None for any other step.
-
-    It must be one question with the trained prompt. A small model cannot do anything else.
-    """
-    if body.tools:
-        return None
-    messages = list(body.messages)
-    system = job.system_prompt()
-    if messages[0].get("role") == "system":
-        sent = plain_text(messages.pop(0).get("content"))
-        if sent is None or sent.strip() != system.strip():
-            return None
-    elif not job.request:
-        return None
-    if len(messages) != 1 or messages[0].get("role") != "user":
-        return None
-    user = plain_text(messages[0].get("content"))
-    if user is None or not user.startswith(job.request):
-        return None
-    return Prompts(system=system, user=user)
-
-
 @routes.post(OPENAI_PATH, response_model=None)
 async def chat_completions(body: ChatRequest, request: Request) -> ChatCompletion | Response:
     """Answer an OpenAI-style chat request, and log what the router did."""
@@ -72,7 +40,7 @@ async def chat_completions(body: ChatRequest, request: Request) -> ChatCompletio
     if state.router is None or state.passthrough is None:
         raise HTTPException(503, "This server runs the demo only; the router is switched off.")
     run_id = request.headers.get("x-understudy-run", LIVE_RUN)
-    prompts = trained_step(state.job, body)
+    prompts = trained_step(state.job, body.messages, body.tools)
     if prompts is None:
         return await pass_on(state, state.passthrough, state.router, body, run_id)
     try:
@@ -108,7 +76,7 @@ async def pass_on(
     except httpx.HTTPError as error:
         raise HTTPException(502, f"The big model could not be reached: {error}") from error
 
-    def on_finished(parts: list[dict[str, Any]]) -> None:
+    def on_finished(parts: list[dict[str, Any]]) -> PassedReply:
         reply = passthrough.read_reply(parts)
         info = RoutingInfo(
             run_id=run_id,
@@ -127,9 +95,10 @@ async def pass_on(
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
             cost_usd=reply.cost_usd,
-            metadata={"step": OTHER_STEP},
+            metadata={"step": OTHER_STEP, "tools": tool_names(body.tools)},
         )
         record(state, info, trace)
+        return reply
 
     content_type = upstream.headers.get("content-type", "application/json")
     if body.stream and upstream.is_success:
@@ -142,9 +111,9 @@ async def pass_on(
         raise HTTPException(502, f"The big model stopped halfway: {error}") from error
     finally:
         await upstream.aclose()
-    if upstream.is_success:
-        on_finished([upstream.json()])
     headers = {}
+    if upstream.is_success:
+        headers[COST_HEADER] = str(on_finished([upstream.json()]).cost_usd)
     if "retry-after" in upstream.headers:
         headers["retry-after"] = upstream.headers["retry-after"]
     return Response(content, upstream.status_code, headers, media_type=content_type)

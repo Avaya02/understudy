@@ -1,30 +1,25 @@
-"""Commands that serve traffic: serve, replay and demo-export."""
+"""Commands that serve traffic: serve and replay."""
 
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 
 import uvicorn
 from rich.progress import Progress
 from rich.table import Table
 
-from understudy.commands.shared import confirm_cost, console, load_invoices, stop
-from understudy.config import DEFAULT_CONFIG_PATH, Config, ConfigError, load_config
-from understudy.console.build import build_console, save_console
-from understudy.eval_sets import exam_invoices
+from understudy.commands.shared import confirm_cost, console, stop
+from understudy.config import Config, ConfigError, load_config
 from understudy.jobs.base import load_job
 from understudy.models.base import estimate_cost
 from understudy.models.factory import api_key_for, build_async_client
 from understudy.paths import calls_path
 from understudy.report import load_latest_report
 from understudy.router.app import create_app
-from understudy.router.demo import SAMPLES_FILE, build_samples, server_settings, write_snapshot
 from understudy.router.modes import Router
 from understudy.router.passthrough import Passthrough
 from understudy.router.replay import ReplayError, replay, save_stats, summarize
 from understudy.router.safety import SafetySwitch, alerts_path, load_switch
 from understudy.router.schemas import Mode, RouterStats
-from understudy.traces import write_jsonl
 
 # A big-model call on one invoice, measured from the Gemini price and ~1,500 in / 600 out tokens.
 INPUT_TOKENS_PER_REQUEST = 1500
@@ -163,35 +158,3 @@ def stats_table(stats: RouterStats) -> Table:
     table.add_row("Mean latency", f"{stats.mean_latency_ms:,.0f} ms")
     table.add_row("Total cost", f"${stats.total_cost_usd:.4f}")
     return table
-
-
-def demo_export(snapshot_dir: Path = Path("demo-data")) -> None:
-    """Save the demo's samples, and a snapshot of what the demo serves for deploying."""
-    config = load_config()
-    exam = exam_invoices(
-        load_invoices(config), config.pipeline.heldout_layouts, config.pipeline.eval_count
-    )
-    # Sorted by position in the layout, so the samples show every held-out layout.
-    per_layout = config.pipeline.eval_count // len(config.pipeline.heldout_layouts)
-    order = sorted(range(len(exam)), key=lambda index: index % per_layout)
-    sample_invoices = [exam[index] for index in order[: config.demo.sample_count]]
-    if not sample_invoices:
-        stop("No held-out invoices.", "Run: understudy generate")
-    shown = [*config.demo.compare_models, config.router.student]
-    models = {name: config.get_model(name).label for name in shown}
-    samples = build_samples(
-        load_job(config.job), sample_invoices, config.pipeline.data_dir / "traces", models
-    )
-    path = config.pipeline.runs_dir / "demo" / SAMPLES_FILE
-    write_jsonl(path, samples)
-    console_data = build_console(config)
-    save_console(console_data, path.parent)
-    snapshot = write_snapshot(samples, config.pipeline.runs_dir, snapshot_dir)
-    settings = server_settings(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"), snapshot_dir)
-    (snapshot_dir / "understudy.toml").write_text(settings, encoding="utf-8")
-    answers = sum(len(sample.saved_answers) for sample in samples)
-    console.print(
-        f"Wrote {len(samples)} samples with {answers} saved answers to {path}, "
-        f"and a deploy snapshot of {len(snapshot) + 1} files to {snapshot_dir}/, cost $0. "
-        f"Models with no saved answers yet are skipped; rerun after their eval."
-    )

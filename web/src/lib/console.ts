@@ -20,6 +20,8 @@ export type AgentRun = {
   duration_ms: number;
   decision: string;
   problems: string[];
+  category?: string;
+  review_note?: string;
   answered_by: string;
   input_tokens: number;
   output_tokens: number;
@@ -87,6 +89,7 @@ export type ConsoleData = {
   gates: GateVerdict[];
   improve_runs: ImproveRun[];
   alerts: Alert[];
+  alert_note?: string;
 };
 
 const NAMES: Record<string, string> = {
@@ -110,8 +113,67 @@ export function modelName(name: string): string {
 export function setName(data: ConsoleData, name: string): string {
   if (name === data.exam_name) return "Today's exam";
   if (name === "frozen/exam-v1") return "First exam, frozen";
-  const group = data.failures.find((failure) => failure.set_name === name);
-  return group ? group.cluster.name : name;
+  return problems(data).find((problem) => problem.sets.includes(name))?.name ?? name;
+}
+
+/** Failure groups that are really one problem: the same student failing on the same invoice style. */
+export type Problem = {
+  key: string;
+  model: string;
+  name: string;
+  description: string;
+  answers: number;
+  tests: number;
+  layout: string;
+  sets: string[];
+  examples: FailureExample[];
+};
+
+export function problems(data: ConsoleData): Problem[] {
+  const byStyle = new Map<string, FailureGroup[]>();
+  for (const group of data.failures) {
+    const [layout] = Object.entries(group.cluster.layouts).sort((a, b) => b[1] - a[1])[0] ?? [""];
+    const key = `${group.model} ${layout}`;
+    byStyle.set(key, [...(byStyle.get(key) ?? []), group]);
+  }
+  return [...byStyle].map(([key, groups]) => {
+    // The biggest group is the clearest description of the problem.
+    const main = [...groups].sort((a, b) => b.cluster.answers - a.cluster.answers)[0];
+    return {
+      key,
+      model: main.model,
+      name: main.cluster.name,
+      description: main.cluster.description,
+      answers: groups.reduce((sum, group) => sum + group.cluster.answers, 0),
+      tests: groups.reduce((sum, group) => sum + group.cluster.invoice_ids.length, 0),
+      layout: key.split(" ")[1],
+      sets: groups.map((group) => group.set_name),
+      examples: main.examples,
+    };
+  });
+}
+
+export type GateLine = GateVerdict["lines"][number];
+
+/** A gate's lines, with the tests that came from one problem added together. */
+export function gateLines(data: ConsoleData, gate: GateVerdict): GateLine[] {
+  const merged = new Map<string, GateLine[]>();
+  for (const line of gate.lines) {
+    const name = setName(data, line.set_name);
+    merged.set(name, [...(merged.get(name) ?? []), line]);
+  }
+  return [...merged].map(([name, lines]) => {
+    const invoices = lines.reduce((sum, line) => sum + line.invoices, 0);
+    const share = (who: "current" | "candidate") =>
+      lines.reduce((sum, line) => sum + line[who] * line.invoices, 0) / invoices;
+    return {
+      set_name: name,
+      invoices,
+      current: share("current"),
+      candidate: share("candidate"),
+      passed: lines.every((line) => line.passed),
+    };
+  });
 }
 
 /** One column per exam, and one for all the tests made from the same student's failures. */
@@ -135,11 +197,6 @@ export function shareRight(model: ModelRow, sets: string[]): number | null {
 
 export function fieldName(field: string): string {
   return (FIELD_NAMES as Record<string, string>)[field] ?? field;
-}
-
-export function valueText(value: unknown): string {
-  if (value === null || value === undefined) return "nothing";
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 export function shortDate(iso: string): string {

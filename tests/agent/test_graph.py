@@ -61,7 +61,7 @@ def test_correct_reply_is_approved() -> None:
 def test_asks_the_model_with_the_prompt_the_student_was_trained_on() -> None:
     client = FakeClient()
     run_agent(build_graph(make_agent(client)), INVOICE.text)
-    assert client.user_prompts == [JOB.user_prompt(INVOICE.text)]
+    assert client.user_prompts[0] == JOB.user_prompt(INVOICE.text)
 
 
 def test_field_the_checker_rejects_goes_to_review() -> None:
@@ -120,10 +120,13 @@ def test_each_invoice_is_one_span_tree_with_the_model_call_inside_extract() -> N
     run_agent(build_graph(agent), INVOICE.text, INVOICE.id, tracer)
     spans = {span.name: span for span in exporter.get_finished_spans()}
     root = spans["invoke_agent payables-agent"]
-    assert set(spans) == {root.name, "extract", "chat fake-model", "validate", "approve"}
+    steps = {"extract", "validate", "categorize", "approve"}
+    assert set(spans) == {root.name, "chat fake-model", *steps}
     assert root.parent is None
     assert root.attributes["understudy.invoice_id"] == INVOICE.id
     assert root.attributes["understudy.decision"] == "approved"
     assert spans["extract"].parent.span_id == root.context.span_id
-    assert spans["chat fake-model"].parent.span_id == spans["extract"].context.span_id
+    chats = [span for span in exporter.get_finished_spans() if span.name == "chat fake-model"]
+    parents = [chat.parent.span_id for chat in chats]
+    assert parents == [spans[step].context.span_id for step in ["extract", "categorize"]]
     assert spans["validate"].attributes["understudy.problems"] == ()

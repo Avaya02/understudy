@@ -157,3 +157,7 @@ tries_per_minute = 10
 sample_count = 8
 # Saved answers shown beside the student's live one: its base model, and the big model.
 compare_models = ["qwen-2b", "gemini"]
+# Why the safety switch last tripped, in a person's words, for readers of the public console.
+alert_note = """This was a test. The example agent was sent 80 wholesale-discount invoices, a style \
+the student had never seen, to find out whether the switch would catch it. It did, and every \
+rejected answer had already been replaced by the big model's."""

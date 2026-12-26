@@ -10,6 +10,7 @@ from understudy.jobs.base import Job
 from understudy.models.base import ModelResponse
 from understudy.report import load_latest_report, save_report
 from understudy.router.schemas import FieldResult, ModelAnswer, Sample
+from understudy.scan import SCAN_FILE
 from understudy.schemas import Example, Trace
 from understudy.traces import read_jsonl, write_jsonl
 
@@ -66,13 +67,18 @@ def latest_traces_by_invoice(path: Path) -> dict[str, Trace]:
     return traces
 
 
+def saved_traces(traces_dir: Path, model: str) -> dict[str, Trace]:
+    """A model's saved answers by invoice id, including those it gave to the example agent."""
+    served = latest_traces_by_invoice(traces_dir / "agent.jsonl")
+    given = {invoice_id: trace for invoice_id, trace in served.items() if trace.model == model}
+    return given | latest_traces_by_invoice(traces_dir / f"{model}.jsonl")
+
+
 def build_samples(
     job: Job, invoices: list[Example], traces_dir: Path, models: dict[str, str]
 ) -> list[Sample]:
     """Attach each compared model's saved answer to each sample invoice. models: name -> label."""
-    traces_by_model = {
-        name: latest_traces_by_invoice(traces_dir / f"{name}.jsonl") for name in models
-    }
+    traces_by_model = {name: saved_traces(traces_dir, name) for name in models}
     samples = []
     for invoice in invoices:
         saved_answers = []
@@ -94,15 +100,31 @@ def build_samples(
     return samples
 
 
+def known_failures(
+    job: Job, invoices: list[Example], traces_dir: Path, student: str
+) -> list[Example]:
+    """The invoices whose answer from the student the checker rejects, shortest first."""
+    traces = saved_traces(traces_dir, student)
+    rejected = []
+    for invoice in sorted(invoices, key=lambda invoice: len(invoice.text)):
+        trace = traces.get(invoice.id)
+        if trace and not all(check.passed for check in job.check_reply(trace.output, invoice.text)):
+            rejected.append(invoice)
+    return rejected
+
+
 def load_samples(demo_dir: Path) -> dict[str, Sample]:
     """Read the exported samples, keyed by id. None exported yet reads as empty."""
     return {sample.id: sample for sample in read_jsonl(demo_dir / SAMPLES_FILE, Sample)}
 
 
-def write_snapshot(samples: list[Sample], runs_dir: Path, snapshot_dir: Path) -> list[Path]:
+def write_snapshot(
+    samples: list[Sample], runs_dir: Path, snapshot_dir: Path, with_scan: bool = False
+) -> list[Path]:
     """Copy what the demo serves into a small folder laid out like runs/, for deploys.
 
     runs/ is git-ignored; the snapshot is committed so a server can build from the repo alone.
+    It is public, so with_scan must be False when the scan read anyone's real calls.
     """
     if snapshot_dir.exists():
         shutil.rmtree(snapshot_dir)
@@ -115,6 +137,10 @@ def write_snapshot(samples: list[Sample], runs_dir: Path, snapshot_dir: Path) ->
     report = load_latest_report(runs_dir)
     if report is not None:
         written.append(save_report(report, snapshot_dir))
+    scan_file = runs_dir / SCAN_FILE
+    if with_scan and scan_file.exists():
+        written.append(snapshot_dir / SCAN_FILE)
+        shutil.copyfile(scan_file, written[-1])
     replays = sorted((runs_dir / "router" / "replays").glob("*.json"))
     if replays:
         target = snapshot_dir / "router" / "replays" / replays[-1].name

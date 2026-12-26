@@ -6,7 +6,7 @@ from fastapi import Request
 
 from understudy.config import Config
 from understudy.jobs.base import Job
-from understudy.models.base import AsyncModelClient
+from understudy.models.base import StreamingModelClient
 from understudy.router.demo import RateLimiter
 from understudy.router.modes import Router
 from understudy.router.passthrough import Passthrough
@@ -19,7 +19,7 @@ class AppState:
 
     config: Config
     job: Job
-    student: AsyncModelClient
+    student: StreamingModelClient
     # Both are None on the public demo, so it can never spend big-model credits.
     router: Router | None
     passthrough: Passthrough | None
