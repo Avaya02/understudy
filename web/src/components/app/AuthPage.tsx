@@ -19,7 +19,7 @@ export function AuthPage({ title, children, other }: AuthPageProps) {
     <div className="paper-page grid min-h-dvh flex-1 lg:grid-cols-[5fr_7fr]">
       <main className="on-paper flex flex-col px-5 scheme-light sm:px-8">
         <Link href="/" className="flex h-20 items-center self-start">
-          <Logo className="h-[22px] sm:h-7" />
+          <Logo className="h-[26px] sm:h-8" />
         </Link>
         <div className="mx-auto flex w-full max-w-[25rem] flex-1 flex-col pt-6 pb-20 sm:justify-center">
           <Heading as="h1" lines={[title]} />

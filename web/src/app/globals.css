@@ -22,7 +22,8 @@
   --color-ring: var(--text);
   --color-accent: var(--accent);
   --color-figure: var(--figure);
-  --font-sans: var(--font-instrument);
+  --font-sans: var(--font-geist);
+  --font-heading: var(--font-jersey);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -64,6 +65,16 @@
   .on-paper {
     background: var(--bg);
     color: var(--text);
+  }
+  /* A heading in pixel letters. The margin takes back the space that the font leaves before a letter. */
+  .heading {
+    margin-left: -0.03em;
+    font-family: var(--font-heading);
+    line-height: 0.86;
+  }
+  /* The first heading of a page stands out with a hard shadow. */
+  .heading-shadow {
+    text-shadow: 0.047em 0.047em 0 var(--color-deep);
   }
   /* The sky behind the scale: darker at the top, lighter towards the floor. */
   .sky {

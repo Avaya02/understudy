@@ -9,7 +9,7 @@ export function HomeHeader({ hasApp }: { hasApp: boolean }) {
   return (
     <header className={`${WRAP} flex h-20 items-center justify-between`}>
       <Link href="/">
-        <Logo className="h-[22px] sm:h-7" />
+        <Logo className="h-[26px] sm:h-8" />
       </Link>
       <nav aria-label="Main" className="flex items-center gap-3 text-[14px] sm:gap-7 sm:text-[16px]">
         <Link href="/results" className={`${LINK} hidden sm:block`}>

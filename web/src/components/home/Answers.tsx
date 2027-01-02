@@ -47,7 +47,7 @@ export function Answers() {
             type="button"
             aria-pressed={index === choice.index}
             onClick={() => choose(index)}
-            className="h-14 cursor-pointer border-t border-text/20 text-[15px] font-medium text-figure transition-colors hover:bg-figure/10 aria-pressed:border-figure aria-pressed:bg-figure aria-pressed:text-light sm:text-[18px]"
+            className="h-14 cursor-pointer border-t border-text/20 text-[14px] max-[359px]:text-[13px] font-medium text-figure transition-colors hover:bg-figure/10 aria-pressed:border-figure aria-pressed:bg-figure aria-pressed:text-light sm:text-[18px]"
           >
             {answer.title}
           </button>

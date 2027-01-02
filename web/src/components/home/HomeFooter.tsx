@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
-import { lettering } from "./lettering";
 import { REPO_URL, WRAP } from "./parts";
-import { PixelArt } from "./PixelArt";
 
 type Column = { title: string; links: { name: string; href: string }[] };
 
@@ -41,12 +39,7 @@ export function HomeFooter({ hasApp }: { hasApp: boolean }) {
             <Link href="/" className="inline-block">
               <Logo className="h-7" />
             </Link>
-            <p className="mt-6 [--u:1px]">
-              <span className="sr-only">Big model. Small job.</span>
-              <span aria-hidden>
-                <PixelArt picture={lettering(["Big model. Small job."])} label="" />
-              </span>
-            </p>
+            <p className="heading mt-6 text-[34px]">Big model. Small job.</p>
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:gap-x-20">
             {columns.map((column) => (
