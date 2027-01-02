@@ -17,8 +17,8 @@ export function Climb() {
   const [box, frame] = useFrames(CLIMBED, 0);
   const hasClimbed = frame >= CLIMBED;
   return (
-    <div className="relative [--u:1.5px] max-[359px]:[--u:1.25px] sm:[--u:2.5px] xl:[--u:3px]">
-      <div aria-hidden className="absolute inset-x-0 h-(--u)" style={{ top: fromTop(big.after.score), background: DASHES }} />
+    <div className="relative [--u:1.5px] max-[359px]:[--u:1.25px] sm:[--u:2.5px]">
+      <div aria-hidden className="absolute inset-x-0 h-(--u)" style={{ top: fromTop(big.after.score, 1), background: DASHES }} />
       <ul className="relative grid grid-cols-[auto_auto_auto] justify-between">
         <Column picture={bigColumn(big.after.score)} name="Today’s model" detail="The big one">
           <Score score={big.after.score} />
@@ -53,8 +53,8 @@ function Column({ picture, name, detail, children }: ColumnProps) {
       <div aria-hidden>
         <PixelArt picture={picture} label="" />
       </div>
-      <p className="-mx-2 mt-4 text-[13px] leading-5 font-medium whitespace-nowrap min-[390px]:text-[14px] sm:text-[16px]">{name}</p>
-      <p className="mt-0.5 text-[12px] leading-4 text-balance text-text/80 sm:text-[14px] sm:leading-5">{detail}</p>
+      <p className="mt-3 text-[13px] leading-5 font-medium whitespace-nowrap min-[390px]:text-[14px] sm:text-[16px]">{name}</p>
+      <p className="mt-0.5 text-[12px] leading-4 text-balance text-text/80 sm:mt-0 sm:text-[14px] sm:leading-6">{detail}</p>
       {children}
     </li>
   );
@@ -63,7 +63,7 @@ function Column({ picture, name, detail, children }: ColumnProps) {
 function Score({ score, className = "" }: { score: number; className?: string }) {
   return (
     <p
-      className={`absolute inset-x-0 text-[20px] leading-none font-medium tracking-[-0.03em] tabular-nums sm:text-[28px] xl:text-[34px] ${className}`}
+      className={`absolute inset-x-0 text-[20px] leading-none font-medium tracking-[-0.03em] tabular-nums sm:text-[30px] ${className}`}
       style={{ top: fromTop(score, 9) }}
     >
       {pct(score)}

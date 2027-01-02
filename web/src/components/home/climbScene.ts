@@ -2,8 +2,8 @@
 import { blank, box, type Picture, stand } from "./pixels";
 import { BARBELL, BIG_MODEL, DONE_LETTER, SMALL_MODEL } from "./sprites";
 
-const WIDTH = 60;
-export const CLIMB_HEIGHT = 113;
+const WIDTH = 68;
+export const CLIMB_HEIGHT = 110; // the big model's head touches the top
 const CENTRE = WIDTH / 2;
 const WAIT = 14; // frames before the first lift
 const REP = 10; // frames for one lift

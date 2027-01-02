@@ -48,7 +48,7 @@ const widthOf = (letter: string) => Math.max(...LETTERS[letter].map((row) => row
 
 /** Draws lines of text in our letters. `depth` makes them as thick as blocks that stand on a table. */
 export function lettering(lines: string[], depth = 0): Picture {
-  const widths = lines.map((text) => [...text].reduce((sum, letter) => sum + (letter === " " ? SPACE - GAP : widthOf(letter) + GAP), 0));
+  const widths = lines.map((text) => [...text].reduce((sum, letter) => sum + (letter === " " ? SPACE - GAP : widthOf(letter) + GAP), -GAP));
   const picture = blank(Math.max(...widths), LINE_HEIGHT * (lines.length - 1) + HEIGHT + depth);
   lines.forEach((text, index) => {
     let x = 0;

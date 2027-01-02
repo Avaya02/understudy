@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 
 const BUTTON_TEXT = { ready: "Copy", copied: "Copied", refused: "Select it below" };
 
-/** A name for the prompt with a copy button. The whole text shows when asked for, or when copying is refused. */
-export function CopyPrompt({ prompt, isUnfolded = false }: { prompt: string; isUnfolded?: boolean }) {
+/** A name for the prompt with a copy button. The whole text shows when copying is refused. */
+export function CopyPrompt({ prompt }: { prompt: string }) {
   const [status, setStatus] = useState<keyof typeof BUTTON_TEXT>("ready");
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export function CopyPrompt({ prompt, isUnfolded = false }: { prompt: string; isU
           <span aria-live="polite">{BUTTON_TEXT[status]}</span>
         </button>
       </div>
-      {(isUnfolded || status === "refused") && (
+      {status === "refused" && (
         <pre
           tabIndex={0}
           aria-label="The whole setup prompt"
