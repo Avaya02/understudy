@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
-import { Fade } from "./Fade";
 import { lettering } from "./lettering";
 import { REPO_URL, WRAP } from "./parts";
 import { PixelArt } from "./PixelArt";
@@ -36,9 +35,8 @@ export function HomeFooter({ hasApp }: { hasApp: boolean }) {
   const columns = hasApp ? [PRODUCT, ACCOUNT, OPEN_SOURCE] : [PRODUCT, OPEN_SOURCE];
   return (
     <footer className="on-ground">
-      <Fade colors={["ground", "deep"]} />
       <div className="bg-deep">
-        <div className={`${WRAP} flex flex-col gap-x-6 gap-y-14 pt-16 pb-20 lg:flex-row lg:justify-between lg:pt-20`}>
+        <div className={`${WRAP} flex flex-col gap-x-6 gap-y-14 pt-16 pb-20 lg:flex-row lg:justify-between`}>
           <div>
             <Link href="/" className="inline-block">
               <Logo className="h-7" />

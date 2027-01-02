@@ -1,51 +1,55 @@
-// The columns of the real result. One row of pixels is one percent, and a robot stands on top.
+// The stairs of the real result. The small model climbs them to where the big one stands.
 import { blank, box, type Picture, stand } from "./pixels";
 import { BARBELL, BIG_MODEL, DONE_LETTER, SMALL_MODEL } from "./sprites";
 
-const WIDTH = 68;
-export const CLIMB_HEIGHT = 110; // the big model's head touches the top
-const CENTRE = WIDTH / 2;
-const WAIT = 14; // frames before the first lift
-const REP = 10; // frames for one lift
-const REPS = 7;
+const STEPS = 6;
+const STEP = { left: 30, width: 18, height: 9 };
+const WAIT = 14; // frames before the first jump
+const JUMP = 12; // frames for one jump, with the squat before it
+const SQUAT = 4;
+const LEAP = 8; // how far above a straight line it jumps
 
-/** The number of frames until the small model has reached its score. */
-export const CLIMBED = WAIT + REPS * REP;
+/** Where everything stands, in pixels. `top` is how high the last floor is above the first one. */
+export const CLIMB = { width: 244, height: 86, top: (STEPS + 1) * STEP.height, start: 15, stairs: STEP.left, small: 154, big: 216 };
 
-export function bigColumn(score: number): Picture {
-  const { picture, top } = column(score, "b");
-  stand(picture, BIG_MODEL, CENTRE, top);
-  return picture;
-}
+/** The number of frames until the small model has arrived. */
+export const CLIMBED = WAIT + (STEPS + 1) * JUMP;
 
-export function readyColumn(score: number): Picture {
-  const { picture, top } = column(score, "a");
-  stand(picture, SMALL_MODEL, CENTRE, top);
-  stand(picture, DONE_LETTER, CENTRE, top - SMALL_MODEL.length);
-  return picture;
-}
+/** Where the small model rests: the first floor, the middle of every step, and the last floor. */
+const RESTS = [CLIMB.start, ...Array.from({ length: STEPS }, (_, step) => STEP.left + (step + 0.5) * STEP.width), CLIMB.small];
 
-/** The small model starts at `before`. Every lift of the barbell takes it higher, and the yellow is what it gained. */
-export function trainedColumn(before: number, after: number, age: number): Picture {
-  const lifting = Math.min(Math.max(age - WAIT, 0), REPS * REP);
-  const half = REP / 2;
-  const lifts = Math.floor(lifting / REP) + Math.max(0, (lifting % REP) - half) / half;
-  const gained = Math.round(((after - before) * 100 * lifts) / REPS);
+export function climbScene(age: number): Picture {
+  const picture = blank(CLIMB.width, CLIMB.height);
+  const jumping = Math.min(Math.max(age - WAIT, 0), CLIMBED - WAIT);
+  const jumps = Math.floor(jumping / JUMP);
+  drawStairs(picture, jumps);
+  stand(picture, BIG_MODEL, CLIMB.big, CLIMB.height - CLIMB.top);
 
-  const { picture, top } = column(before, "a", gained);
-  const isDown = age > WAIT && age < CLIMBED && lifting % REP < half;
+  const isDown = age > WAIT && jumps <= STEPS && jumping % JUMP < SQUAT;
   const robot = isDown ? SMALL_MODEL.slice(0, -2) : SMALL_MODEL;
-  stand(picture, robot, CENTRE, top);
-  stand(picture, BARBELL, CENTRE, top - robot.length);
+  const { x, feet } = positionAt(jumps, jumping % JUMP);
+  stand(picture, robot, x, feet);
+  stand(picture, jumps > STEPS ? DONE_LETTER : BARBELL, x, feet - robot.length);
   return picture;
 }
 
-/** A block as tall as the score with a coloured edge, and `gained` more rows of that colour on top of it. */
-function column(score: number, ink: string, gained = 0): { picture: Picture; top: number } {
-  const picture = blank(WIDTH, CLIMB_HEIGHT);
-  const rows = Math.round(score * 100);
-  const top = CLIMB_HEIGHT - rows - gained;
-  box(picture, 0, CLIMB_HEIGHT - rows, WIDTH, rows, "d");
-  box(picture, 0, top, WIDTH, Math.max(gained, 2), ink);
-  return { picture, top };
+/** The steps it has reached turn yellow. */
+function drawStairs(picture: Picture, reached: number) {
+  for (let step = 1; step <= STEPS; step++) {
+    const [left, top] = [STEP.left + (step - 1) * STEP.width, CLIMB.height - step * STEP.height];
+    box(picture, left, top, STEP.width, step * STEP.height, "d");
+    box(picture, left, top, STEP.width, step <= reached ? 2 : 1, step <= reached ? "a" : "l");
+  }
+  const end = STEP.left + STEPS * STEP.width;
+  box(picture, end, CLIMB.height - CLIMB.top, CLIMB.width - end, CLIMB.top, "d");
+  box(picture, end, CLIMB.height - CLIMB.top, CLIMB.width - end, 1, "l");
+}
+
+/** Where its feet are, `frame` frames into the jump that follows `jumps` others. */
+function positionAt(jumps: number, frame: number) {
+  const share = Math.max(0, frame - SQUAT + 1) / (JUMP - SQUAT + 1);
+  const from = RESTS[jumps];
+  const to = RESTS[jumps + 1] ?? from;
+  const height = (jumps + share) * STEP.height + 4 * share * (1 - share) * LEAP;
+  return { x: Math.round(from + (to - from) * share), feet: CLIMB.height - Math.round(height) };
 }
