@@ -8,16 +8,6 @@ const stroke = {
   strokeLinejoin: "round" as const,
 };
 
-/** The big model's block, and the small one that takes over a corner of it. */
-export function LogoIcon({ className = "size-6" }: IconProps) {
-  return (
-    <svg viewBox="0 0 12 12" shapeRendering="crispEdges" className={className} aria-hidden>
-      <path d="M0 0h12v6H6v6H0Z" fill="currentColor" />
-      <rect x="7" y="7" width="5" height="5" className="fill-small" />
-    </svg>
-  );
-}
-
 export function GitHubIcon({ className = "size-5" }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>

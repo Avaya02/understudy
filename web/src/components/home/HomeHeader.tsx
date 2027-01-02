@@ -1,15 +1,15 @@
 import Link from "next/link";
-import { GitHubIcon, LogoIcon } from "@/components/Icons";
+import { GitHubIcon } from "@/components/Icons";
+import { Logo } from "@/components/Logo";
 import { REPO_URL, WRAP } from "./parts";
 
-const LINK = "px-1 py-2.5 whitespace-nowrap text-text/85 transition-colors hover:text-text";
+const LINK = "px-1 py-2.5 whitespace-nowrap text-text/75 transition-colors hover:text-text";
 
 export function HomeHeader({ hasApp }: { hasApp: boolean }) {
   return (
     <header className={`${WRAP} flex h-20 items-center justify-between`}>
-      <Link href="/" className="flex items-center gap-2.5 sm:gap-3">
-        <LogoIcon className="size-6 sm:size-7" />
-        <span className="text-[18px] font-medium tracking-tight sm:text-[23px]">Swapdown</span>
+      <Link href="/">
+        <Logo className="h-[26px] sm:h-8" />
       </Link>
       <nav aria-label="Main" className="flex items-center gap-3 text-[14px] sm:gap-7 sm:text-[16px]">
         <Link href="/results" className={`${LINK} hidden sm:block`}>

@@ -2,9 +2,7 @@ import type { CSSProperties } from "react";
 import { CopyPrompt } from "./CopyPrompt";
 import { Fade } from "./Fade";
 import { HomeHeader } from "./HomeHeader";
-import { lettering } from "./lettering";
-import { WRAP } from "./parts";
-import { PixelArt } from "./PixelArt";
+import { Heading, WRAP } from "./parts";
 import { WEIGHING } from "./weighingScene";
 import { Caption, WeighingStage } from "./WeighingStage";
 
@@ -14,13 +12,8 @@ export function Hero({ prompt, hasApp }: { prompt: string; hasApp: boolean }) {
       <div className="sky">
         <HomeHeader hasApp={hasApp} />
         <div className={`${WRAP} relative z-10 pt-12 pb-10`}>
-          <h1>
-            <span className="sr-only">Big model. Small job.</span>
-            <span aria-hidden className="lg:[--u:3.5px]">
-              <PixelArt picture={lettering(["Big model.", "Small job."], 2)} label="" />
-            </span>
-          </h1>
-          <p className="mt-5 text-[17px] leading-7 text-pretty text-text/85 sm:text-[20px]">
+          <Heading as="h1" lines={["Big model.", "Small job."]} className="heading-shadow text-[clamp(64px,9vw,129px)]" />
+          <p className="mt-5 text-[17px] leading-7 text-pretty text-text/85 sm:text-[19px]">
             We test cheaper models on your app’s real LLM calls, and tell you when to switch.
           </p>
           <div className="mt-6 max-w-[30rem]">

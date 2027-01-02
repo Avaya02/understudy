@@ -2,9 +2,7 @@ import { pct } from "@/lib/format";
 import { examplesText, trainingRun as run } from "@/lib/training";
 import { Fade } from "../home/Fade";
 import { HomeHeader } from "../home/HomeHeader";
-import { lettering } from "../home/lettering";
-import { WRAP } from "../home/parts";
-import { PixelArt } from "../home/PixelArt";
+import { Heading, WRAP } from "../home/parts";
 import { LearningCurve } from "./LearningCurve";
 import { Facts, PANEL, Section } from "./parts";
 import { ScoreChart } from "./ScoreChart";
@@ -80,12 +78,7 @@ function Opening({ hasApp }: { hasApp: boolean }) {
         <HomeHeader hasApp={hasApp} />
         <div className={`${WRAP} grid gap-x-6 gap-y-12 pt-12 pb-20 lg:grid-cols-2 lg:items-end`}>
           <div>
-            <h1>
-              <span className="sr-only">One real job</span>
-              <span aria-hidden className="[--u:1.5px] min-[390px]:[--u:2px] sm:[--u:3px]">
-                <PixelArt picture={lettering(["One real job"], 2)} label="" />
-              </span>
-            </h1>
+            <Heading as="h1" lines={["One real job"]} className="heading-shadow text-[clamp(56px,17vw,103px)]" />
             <p className="mt-5 max-w-[32rem] text-[17px] leading-7 text-pretty text-text/85">
               A real product uses a big model to find the praise and the criticism in what AI assistants say about a
               brand. We trained a small open model to do the same job.

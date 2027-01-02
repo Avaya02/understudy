@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Fade } from "@/components/home/Fade";
 import { HomeFooter } from "@/components/home/HomeFooter";
 import { Results } from "@/components/results/Results";
 
@@ -14,6 +15,7 @@ export default function ResultsPage() {
       <main>
         <Results hasApp={hasApp} />
       </main>
+      <Fade colors={["ground", "deep"]} />
       <HomeFooter hasApp={hasApp} />
     </div>
   );

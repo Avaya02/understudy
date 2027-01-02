@@ -1,23 +1,21 @@
+import type { ReactNode } from "react";
+import { CopyPrompt } from "./CopyPrompt";
 import { Heading, WRAP } from "./parts";
-import { type PromptChoice, PromptBox } from "./PromptBox";
+import { PromptWalker } from "./PromptWalker";
 
-export function Start({ choices, hasApp }: { choices: PromptChoice[]; hasApp: boolean }) {
+/** The end of the page, in the ground under the stairs: the prompt once more, as wide as the heading. `note` says what it needs. */
+export function Start({ prompt, note }: { prompt: string; note: ReactNode }) {
   return (
-    <section id="start" className="on-ground">
-      <div className={WRAP}>
-        <div className="grid gap-x-6 gap-y-10 border-t border-text/20 py-20 lg:grid-cols-3 lg:py-28">
-          <Heading lines={["Start with", "one prompt"]} />
-          <div className="min-w-0 lg:col-span-2">
-            <PromptBox choices={choices} />
-            {/* The Connect page says the rest, backups included, before anyone sends a call. */}
-            {hasApp && (
-              <p className="mt-8 max-w-[36rem] text-[15px] leading-6 text-pretty text-text/85">
-                We take out the names and contact details we find, and delete your calls after 30 days. Signing up is
-                free, and so is your first comparison.
-              </p>
-            )}
+    <section id="start" className="on-ground bg-deep [--panel:var(--color-ground)]">
+      <div className={`${WRAP} flex flex-col items-center pt-16 pb-16 lg:pt-20 lg:pb-20`}>
+        <div>
+          <Heading lines={["Start with one prompt"]} className="text-[min(86px,(100vw-2.5rem)/8.45)] whitespace-nowrap" />
+          <div className="mt-8">
+            <PromptWalker />
+            <CopyPrompt prompt={prompt} />
           </div>
         </div>
+        <p className="mt-5 text-center text-[15px] leading-7 text-balance text-text/85">{note}</p>
       </div>
     </section>
   );

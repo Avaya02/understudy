@@ -7,7 +7,7 @@ import { trainingRun } from "@/lib/training";
 import { Heading, UNDERLINED } from "../home/parts";
 import { WEIGHING } from "../home/weighingScene";
 import { Caption, WeighingStage } from "../home/WeighingStage";
-import { LogoIcon } from "../Icons";
+import { Logo } from "../Logo";
 import { SkipLogin } from "./SkipLogin";
 
 type AuthPageProps = { title: string; children: ReactNode; other: { text: string; name: string; href: string } };
@@ -18,9 +18,8 @@ export function AuthPage({ title, children, other }: AuthPageProps) {
   return (
     <div className="paper-page grid min-h-dvh flex-1 lg:grid-cols-[5fr_7fr]">
       <main className="on-paper flex flex-col px-5 scheme-light sm:px-8">
-        <Link href="/" className="flex h-20 items-center gap-2.5 self-start sm:gap-3">
-          <LogoIcon className="size-6 sm:size-7" />
-          <span className="text-[18px] font-medium tracking-tight sm:text-[23px]">Swapdown</span>
+        <Link href="/" className="flex h-20 items-center self-start">
+          <Logo className="h-[26px] sm:h-8" />
         </Link>
         <div className="mx-auto flex w-full max-w-[25rem] flex-1 flex-col pt-6 pb-20 sm:justify-center">
           <Heading as="h1" lines={[title]} />
